@@ -1,0 +1,41 @@
+name: Deploy to GitHub Pages (v1-stable)
+
+on:
+  push:
+    branches: [v1-stable]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-v1
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build
+        run: npx ng build --configuration production
+
+      - name: SPA fallback (deep-link refresh on GitHub Pages)
+        run: cp dist/fintrack/browser/index.html dist/fintrack/browser/404.html
+
+      - name: Deploy to GitHub Pages (/v1/)
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: dist/fintrack/browser
+          destination_dir: v1
+          keep_files: true  # preserva o restante do gh-pages (root = versão main)
