@@ -1,10 +1,28 @@
 export interface Goal {
   id: string;
   ownerId: string;
-  categoryId: string;
-  monthlyLimit: number;
-  year: number;
-  month: number;
+  name: string;
+  type: 'category' | 'person';
+  categoryId: string | null;
+  personId: string | null;
   createdAt: string;
   updatedAt: string;
+  months?: GoalMonth[];
+}
+
+export interface GoalMonth {
+  id: string;
+  goalId: string;
+  year: number;
+  month: number;
+  amount: number;
+}
+
+export interface GoalMonthProgress {
+  goal: Goal;
+  month: GoalMonth;
+  spent: number;
+  remaining: number;
+  progress: number; // 0–100
+  exceeded: boolean;
 }

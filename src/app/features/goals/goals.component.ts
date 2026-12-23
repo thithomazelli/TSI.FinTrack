@@ -1,201 +1,337 @@
 import {
-  ChangeDetectionStrategy,
-  Component,
-  OnInit,
-  inject,
-  signal,
-  computed,
+  ChangeDetectionStrategy, Component, OnInit, inject,
+  signal, computed, ElementRef, viewChild,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
+import { Chart, registerables, ChartConfiguration } from 'chart.js';
+import { BaseChartDirective } from 'ng2-charts';
+
 import { GoalService } from '../../core/services/goal.service';
 import { CategoryService } from '../../core/services/category.service';
+import { PeopleService } from '../../core/services/people.service';
 import { TransactionService } from '../../core/services/transaction.service';
+import { EntryService } from '../../core/services/entry.service';
 import { LoggingService } from '../../core/services/logging.service';
 import { ToastService } from '../../shared/services/toast.service';
-import { Goal } from '../../core/models/interfaces/goal.interface';
+
+import { Goal, GoalMonth } from '../../core/models/interfaces/goal.interface';
 import { Category } from '../../core/models/interfaces/category.interface';
-import { TransactionStatus } from '../../core/models/enums/transaction-status.enum';
-import { MonthPickerComponent } from '../../shared/components/month-picker/month-picker.component';
+import { People } from '../../core/models/interfaces/people.interface';
 import { ModalKeyDirective } from '../../shared/directives/modal-key.directive';
 
-interface GoalRow {
-  goal: Goal;
-  category: Category | undefined;
+Chart.register(...registerables);
+
+const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+interface MonthCell {
+  year: number;
+  month: number;
+  amount: number;        // limit for this month
   spent: number;
-  remaining: number;
-  progress: number;
+  progress: number;      // 0–100
   exceeded: boolean;
+  label: string;         // "Jan/27"
+  monthId: string | null;
+}
+
+interface GoalCard {
+  goal: Goal;
+  categoryName: string;
+  personName: string;
+  cells: MonthCell[];    // sorted by year/month
+  chartConfig: ChartConfiguration<'bar'>;
 }
 
 @Component({
-    selector: 'tsi-goals',
-    imports: [DecimalPipe, FormsModule, TranslatePipe, MonthPickerComponent, ModalKeyDirective],
-    templateUrl: './goals.component.html',
-    styleUrls: ['./goals.component.scss'],
-    changeDetection: ChangeDetectionStrategy.OnPush
+  selector: 'tsi-goals',
+  imports: [DecimalPipe, FormsModule, TranslatePipe, BaseChartDirective, ModalKeyDirective],
+  templateUrl: './goals.component.html',
+  styleUrls: ['./goals.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class GoalsComponent implements OnInit {
-  private readonly goalService = inject(GoalService);
+  private readonly goalService    = inject(GoalService);
   private readonly categoryService = inject(CategoryService);
+  private readonly peopleService   = inject(PeopleService);
   private readonly transactionService = inject(TransactionService);
-  private readonly logger = inject(LoggingService);
-  private readonly toast = inject(ToastService);
+  private readonly entryService    = inject(EntryService);
+  private readonly logger          = inject(LoggingService);
+  private readonly toast           = inject(ToastService);
 
-  readonly goals = signal<Goal[]>([]);
+  // ── data ─────────────────────────────────────────────────────────────────
+  readonly goals      = signal<Goal[]>([]);
   readonly categories = signal<Category[]>([]);
-  readonly spentMap = signal<Record<string, number>>({});
+  readonly people     = signal<People[]>([]);
+  readonly spentMap   = signal<Record<string, Record<string, number>>>({});
+  // spentMap[`${year}-${month}`][categoryId | personId] = amount
 
   readonly loading = signal(false);
-  readonly saving = signal(false);
-  readonly showForm = signal(false);
-  readonly editingId = signal<string | null>(null);
-  readonly deletingGoalId = signal<string | null>(null);
+  readonly saving  = signal(false);
 
-  readonly year = signal(new Date().getFullYear());
-  readonly month = signal(new Date().getMonth() + 1);
+  // ── UI state ──────────────────────────────────────────────────────────────
+  readonly showForm      = signal(false);
+  readonly editingId     = signal<string | null>(null);
+  readonly deletingId    = signal<string | null>(null);
+  readonly expandedGoalId = signal<string | null>(null);
 
-  readonly formCategoryId = signal('');
-  readonly formMonthlyLimit = signal<number | null>(null);
+  // ── form fields ──────────────────────────────────────────────────────────
+  readonly formName         = signal('');
+  readonly formType         = signal<'category' | 'person'>('category');
+  readonly formCategoryId   = signal('');
+  readonly formPersonId     = signal('');
+  readonly formStartYear    = signal(new Date().getFullYear());
+  readonly formStartMonth   = signal(new Date().getMonth() + 1);
+  readonly formEndYear      = signal(new Date().getFullYear());
+  readonly formEndMonth     = signal(new Date().getMonth() + 1);
+  readonly formDefaultLimit = signal<number | null>(null);
+  readonly saveAttempted    = signal(false);
 
-  readonly goalRows = computed<GoalRow[]>(() => {
+  // ── computed cards ───────────────────────────────────────────────────────
+  readonly goalCards = computed<GoalCard[]>(() => {
     const spent = this.spentMap();
-    return this.goals().map((g) => {
-      const category = this.categories().find((c) => c.id === g.categoryId);
-      const s = spent[g.categoryId] ?? 0;
-      const remaining = g.monthlyLimit - s;
-      const progress = g.monthlyLimit > 0 ? Math.min((s / g.monthlyLimit) * 100, 100) : 0;
-      return { goal: g, category, spent: s, remaining, progress, exceeded: s > g.monthlyLimit };
+    const cats  = this.categories();
+    const ppl   = this.people();
+
+    return this.goals().map(goal => {
+      const months = (goal.months ?? []).slice().sort((a, b) =>
+        a.year !== b.year ? a.year - b.year : a.month - b.month);
+
+      const cells: MonthCell[] = months.map(m => {
+        const key = `${m.year}-${m.month}`;
+        const mapForKey = spent[key] ?? {};
+        const ref = goal.type === 'category' ? (goal.categoryId ?? '') : (goal.personId ?? '');
+        const s = mapForKey[ref] ?? 0;
+        const progress = m.amount > 0 ? Math.min((s / m.amount) * 100, 100) : 0;
+        return {
+          year: m.year, month: m.month, amount: m.amount,
+          spent: s, progress, exceeded: s > m.amount,
+          label: `${MONTHS_PT[m.month - 1]}/${String(m.year).slice(2)}`,
+          monthId: m.id,
+        };
+      });
+
+      const categoryName = cats.find(c => c.id === goal.categoryId)?.name ?? '';
+      const personName   = ppl.find(p => p.id === goal.personId)?.name ?? '';
+
+      const chartConfig: ChartConfiguration<'bar'> = {
+        type: 'bar',
+        data: {
+          labels: cells.map(c => c.label),
+          datasets: [
+            {
+              label: 'Gasto',
+              data: cells.map(c => c.spent),
+              backgroundColor: cells.map(c => c.exceeded ? 'rgba(239,68,68,0.7)' : 'rgba(99,102,241,0.7)'),
+              borderRadius: 4,
+            },
+            {
+              label: 'Limite',
+              data: cells.map(c => c.amount),
+              type: 'line' as any,
+              borderColor: 'rgba(234,179,8,0.9)',
+              backgroundColor: 'transparent',
+              tension: 0,
+            } as any,
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom' } },
+          scales: { y: { beginAtZero: true, ticks: { callback: v => `R$ ${Number(v).toLocaleString('pt-BR')}` } } },
+        },
+      };
+
+      return { goal, categoryName, personName, cells, chartConfig };
     });
   });
 
-  readonly categoriesWithoutGoal = computed(() => {
-    const goalCatIds = new Set(this.goals().map((g) => g.categoryId));
-    return this.categories().filter((c) => !goalCatIds.has(c.id));
+  readonly currentMonthCards = computed(() => {
+    const now = new Date();
+    return this.goalCards().map(card => ({
+      ...card,
+      current: card.cells.find(c => c.year === now.getFullYear() && c.month === now.getMonth() + 1) ?? null,
+    }));
   });
 
+  // ── lifecycle ────────────────────────────────────────────────────────────
   ngOnInit(): void {
-    this.categoryService.getAll()
-      .then((cats) => this.categories.set(cats))
-      .catch((err: unknown) => this.logger.error('Failed to load categories', err));
-    this.loadGoals();
+    Promise.all([
+      this.categoryService.getAll(),
+      this.peopleService.getAll(),
+    ]).then(([cats, ppl]) => {
+      this.categories.set(cats);
+      this.people.set(ppl);
+    }).catch(err => this.logger.error('Failed to load lookups', err));
+
+    this.load();
   }
 
-  onMonthChanged(event: { year: number; month: number }): void {
-    this.year.set(event.year);
-    this.month.set(event.month);
-    this.loadGoals();
-  }
-
-  private loadGoals(): void {
+  private load(): void {
     this.loading.set(true);
-    this.goalService.getByMonth(this.year(), this.month())
-      .then((goals) => {
+    this.goalService.getAll()
+      .then(goals => {
         this.goals.set(goals);
         this.loading.set(false);
-        this.loadSpent();
+        this.loadSpent(goals);
       })
-      .catch((err: unknown) => {
-        this.logger.error('Failed to load goals', err);
-        this.loading.set(false);
-      });
+      .catch(err => { this.logger.error('Failed to load goals', err); this.loading.set(false); });
   }
 
-  private loadSpent(): void {
-    this.transactionService
-      .getByMonth({
-        year: this.year(),
-        month: this.month(),
-        status: TransactionStatus.Realized,
-      })
-      .then((transactions) => {
-        const map: Record<string, number> = {};
-        for (const t of transactions) {
-          if (!t.categoryId) continue;
-          map[t.categoryId] = (map[t.categoryId] ?? 0) + t.amount;
-        }
-        this.spentMap.set(map);
-      })
-      .catch((err: unknown) => this.logger.error('Failed to load transactions for goals', err));
+  private async loadSpent(goals: Goal[]): Promise<void> {
+    // collect all year/month pairs across all goals
+    const pairs = new Set<string>();
+    for (const g of goals) {
+      for (const m of g.months ?? []) pairs.add(`${m.year}-${m.month}`);
+    }
+    if (!pairs.size) return;
+
+    const map: Record<string, Record<string, number>> = {};
+
+    for (const key of pairs) {
+      const [y, mo] = key.split('-').map(Number);
+      const [txs, entries] = await Promise.all([
+        this.transactionService.getByMonth({ year: y, month: mo }),
+        this.entryService.getByMonth({ year: y, month: mo }).catch(() => [] as any[]),
+      ]);
+
+      map[key] = {};
+      for (const t of [...(txs ?? []), ...(entries ?? [])]) {
+        if (t.categoryId) map[key][t.categoryId] = (map[key][t.categoryId] ?? 0) + (t.amount ?? 0);
+        if (t.personId)   map[key][t.personId]   = (map[key][t.personId]   ?? 0) + (t.amount ?? 0);
+      }
+    }
+
+    this.spentMap.set(map);
   }
 
-  openAddForm(): void {
+  // ── form helpers ─────────────────────────────────────────────────────────
+  openAdd(): void {
     this.editingId.set(null);
+    this.formName.set('');
+    this.formType.set('category');
     this.formCategoryId.set('');
-    this.formMonthlyLimit.set(null);
-    this.showForm.set(true);
-  }
-
-  openEditForm(row: GoalRow): void {
-    this.editingId.set(row.goal.id);
-    this.formCategoryId.set(row.goal.categoryId);
-    this.formMonthlyLimit.set(row.goal.monthlyLimit);
-    this.showForm.set(true);
-  }
-
-  readonly saveAttempted = signal(false);
-  private readonly _touched = new Set<string>();
-  readonly touchedTick = signal(0);
-  markTouched(f: string): void { this._touched.add(f); this.touchedTick.update(n => n + 1); }
-  fi(k: string, v: boolean): boolean { this.touchedTick(); return (this.saveAttempted() || this._touched.has(k)) && !v; }
-  fv(k: string, v: boolean): boolean { this.touchedTick(); return (this.saveAttempted() || this._touched.has(k)) && v; }
-
-  cancelDeleteGoal(): void { this.deletingGoalId.set(null); }
-
-  closeForm(): void {
-    this.showForm.set(false);
-    this.editingId.set(null);
+    this.formPersonId.set('');
+    const now = new Date();
+    this.formStartYear.set(now.getFullYear());
+    this.formStartMonth.set(now.getMonth() + 1);
+    this.formEndYear.set(now.getFullYear());
+    this.formEndMonth.set(now.getMonth() + 1);
+    this.formDefaultLimit.set(null);
     this.saveAttempted.set(false);
-    this._touched.clear();
+    this.showForm.set(true);
   }
 
-  saveGoal(): void {
-    const categoryId = this.formCategoryId();
-    const monthlyLimit = this.formMonthlyLimit();
-    if (!categoryId || !monthlyLimit) { this.saveAttempted.set(true); return; }
+  openEdit(card: GoalCard): void {
+    const g = card.goal;
+    const firstMonth = (g.months ?? []).slice().sort((a, b) => a.year !== b.year ? a.year - b.year : a.month - b.month)[0];
+    const lastMonth  = (g.months ?? []).slice().sort((a, b) => b.year !== a.year ? b.year - a.year : b.month - a.month)[0];
+
+    this.editingId.set(g.id);
+    this.formName.set(g.name);
+    this.formType.set(g.type);
+    this.formCategoryId.set(g.categoryId ?? '');
+    this.formPersonId.set(g.personId ?? '');
+    this.formStartYear.set(firstMonth?.year ?? new Date().getFullYear());
+    this.formStartMonth.set(firstMonth?.month ?? 1);
+    this.formEndYear.set(lastMonth?.year ?? new Date().getFullYear());
+    this.formEndMonth.set(lastMonth?.month ?? 12);
+    this.formDefaultLimit.set(firstMonth?.amount ?? null);
+    this.saveAttempted.set(false);
+    this.showForm.set(true);
+  }
+
+  closeForm(): void { this.showForm.set(false); this.editingId.set(null); }
+
+  get isFormValid(): boolean {
+    return !!this.formName().trim()
+      && (this.formType() === 'category' ? !!this.formCategoryId() : !!this.formPersonId())
+      && (this.formDefaultLimit() ?? 0) > 0;
+  }
+
+  private buildMonthRange(): { year: number; month: number; amount: number }[] {
+    const months: { year: number; month: number; amount: number }[] = [];
+    let y = this.formStartYear(), m = this.formStartMonth();
+    const endY = this.formEndYear(), endM = this.formEndMonth();
+    const amount = this.formDefaultLimit()!;
+
+    while (y < endY || (y === endY && m <= endM)) {
+      months.push({ year: y, month: m, amount });
+      m++;
+      if (m > 12) { m = 1; y++; }
+    }
+    return months;
+  }
+
+  async saveGoal(): Promise<void> {
+    this.saveAttempted.set(true);
+    if (!this.isFormValid) return;
 
     this.saving.set(true);
-    this.goalService
-      .upsert({ categoryId, monthlyLimit, year: this.year(), month: this.month() })
-      .then((goal) => {
-        this.goals.update((list) => {
-          const idx = list.findIndex((g) => g.id === goal.id || g.categoryId === goal.categoryId);
-          if (idx >= 0) {
-            const updated = [...list];
-            updated[idx] = goal;
-            return updated;
-          }
-          return [...list, goal];
+    try {
+      const id = this.editingId();
+      let goalId: string;
+
+      if (id) {
+        await this.goalService.update(id, {
+          name: this.formName().trim(),
+          ...(this.formCategoryId() && { categoryId: this.formCategoryId() }),
+          ...(this.formPersonId()   && { personId: this.formPersonId() }),
         });
-        this.saving.set(false);
-        this.closeForm();
-        this.toast.success('Meta salva com sucesso!');
-      })
-      .catch((err: unknown) => {
-        this.logger.error('Failed to save goal', err);
-        this.saving.set(false);
-        this.toast.error('Erro ao salvar meta.');
-      });
+        goalId = id;
+      } else {
+        const created = await this.goalService.create({
+          name: this.formName().trim(),
+          type: this.formType(),
+          categoryId: this.formCategoryId() || undefined,
+          personId:   this.formPersonId()   || undefined,
+        });
+        goalId = created.id;
+      }
+
+      await this.goalService.upsertMonthsBulk(goalId, this.buildMonthRange());
+      this.toast.success(id ? 'Meta atualizada!' : 'Meta criada!');
+      this.closeForm();
+      this.load();
+    } catch (err) {
+      this.logger.error('Failed to save goal', err);
+      this.toast.error('Erro ao salvar meta.');
+    } finally {
+      this.saving.set(false);
+    }
   }
 
-  deleteGoal(id: string): void {
-    this.deletingGoalId.set(id);
-  }
+  // ── delete ────────────────────────────────────────────────────────────────
+  requestDelete(id: string): void { this.deletingId.set(id); }
+  cancelDelete(): void { this.deletingId.set(null); }
 
-  confirmDeleteGoal(): void {
-    const id = this.deletingGoalId();
+  async confirmDelete(): Promise<void> {
+    const id = this.deletingId();
     if (!id) return;
-    this.goalService.delete(id)
-      .then(() => {
-        this.goals.update((list) => list.filter((g) => g.id !== id));
-        this.deletingGoalId.set(null);
-        this.toast.success('Meta excluída.');
-      })
-      .catch((err: unknown) => {
-        this.logger.error('Failed to delete goal', err);
-        this.deletingGoalId.set(null);
-        this.toast.error('Erro ao excluir meta.');
-      });
+    try {
+      await this.goalService.delete(id);
+      this.goals.update(list => list.filter(g => g.id !== id));
+      this.deletingId.set(null);
+      this.toast.success('Meta excluída.');
+    } catch (err) {
+      this.logger.error('Failed to delete goal', err);
+      this.toast.error('Erro ao excluir meta.');
+      this.deletingId.set(null);
+    }
   }
+
+  // ── utilities ────────────────────────────────────────────────────────────
+  toggleExpand(id: string): void {
+    this.expandedGoalId.update(curr => curr === id ? null : id);
+  }
+
+  progressColor(p: number, exceeded: boolean): string {
+    if (exceeded) return '#ef4444';
+    if (p >= 80)  return '#f59e0b';
+    return '#6366f1';
+  }
+
+  trackByGoalId(_: number, card: GoalCard): string { return card.goal.id; }
 }

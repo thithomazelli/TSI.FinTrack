@@ -100,7 +100,7 @@
                 @if (row.category?.color) {
                   <span class="cat-dot" [style.background]="row.category!.color"></span>
                 }
-                <span class="goal-cat-name">{{ row.category?.name ?? row.goal.categoryId }}</span>
+                <span class="goal-cat-name">{{ row.category?.name ?? row.goal.name }}</span>
                 <span class="goal-pct">{{ row.progress | number:'1.0-0' }}%</span>
               </div>
               <div class="goal-bar">
@@ -108,7 +108,7 @@
               </div>
               <div class="goal-card-bottom">
                 <span>R$ {{ row.spent | number:'1.2-2' }}</span>
-                <span>/ R$ {{ row.goal.monthlyLimit | number:'1.2-2' }}</span>
+                <span>/ R$ {{ row.monthLimit | number:'1.2-2' }}</span>
               </div>
             </div>
           }

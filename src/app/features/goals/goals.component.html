@@ -1,105 +1,233 @@
 <div class="page">
   <div class="page-header">
-    <h2>{{ 'goals.title' | translate }}</h2>
-    <div class="header-actions">
-      <tsi-month-picker [year]="year()" [month]="month()" (monthChanged)="onMonthChanged($event)" />
-      <button class="btn btn-primary" (click)="openAddForm()">{{ 'goals.add' | translate }}</button>
-    </div>
+    <h2>Metas</h2>
+    <button class="btn btn-primary" (click)="openAdd()">+ Nova meta</button>
   </div>
 
   @if (loading()) {
-    <p class="loading-text">{{ 'common.loading' | translate }}</p>
+    <p class="loading-text">Carregando...</p>
+  } @else if (goalCards().length === 0) {
+    <div class="empty-state">
+      <p>Nenhuma meta cadastrada.</p>
+      <p class="empty-hint">Crie metas por categoria ou por pessoa para acompanhar seus gastos mês a mês.</p>
+    </div>
   } @else {
+
+    <!-- Current month summary row -->
+    <div class="summary-row">
+      @for (item of currentMonthCards(); track item.goal.id) {
+        @if (item.current) {
+          <div class="summary-card" [class.exceeded]="item.current.exceeded">
+            <div class="summary-label">
+              <span class="summary-dot" [style.background]="progressColor(item.current.progress, item.current.exceeded)"></span>
+              {{ item.goal.name }}
+            </div>
+            <div class="summary-bar-wrap">
+              <div class="summary-bar-fill"
+                   [style.width.%]="item.current.progress"
+                   [style.background]="progressColor(item.current.progress, item.current.exceeded)"></div>
+            </div>
+            <div class="summary-nums">
+              <span>R$ {{ item.current.spent | number:'1.0-0' }}</span>
+              <span class="summary-limit">/ R$ {{ item.current.amount | number:'1.0-0' }}</span>
+            </div>
+          </div>
+        }
+      }
+    </div>
+
+    <!-- Goal cards -->
     <div class="goals-list">
-      @for (row of goalRows(); track row.goal.id) {
-        <div class="goal-item" [class.exceeded]="row.exceeded" (dblclick)="openEditForm(row)">
-          <div class="goal-top">
-            <div class="goal-category">
-              @if (row.category?.color) {
-                <span class="cat-dot" [style.background]="row.category!.color"></span>
-              }
-              <span>{{ row.category?.name ?? row.goal.categoryId }}</span>
+      @for (card of goalCards(); track card.goal.id) {
+        <div class="goal-card">
+          <div class="goal-card-header" (click)="toggleExpand(card.goal.id)">
+            <div class="goal-title">
+              <span class="goal-type-badge" [class.person]="card.goal.type === 'person'">
+                {{ card.goal.type === 'category' ? 'Categoria' : 'Pessoa' }}
+              </span>
+              <strong>{{ card.goal.name }}</strong>
+              <span class="goal-ref">
+                @if (card.goal.type === 'category') { {{ card.categoryName }} }
+                @else { {{ card.personName }} }
+              </span>
             </div>
-            <div class="goal-actions">
-              <button class="btn btn-ghost btn-sm" (click)="openEditForm(row)">{{ 'common.edit' | translate }}</button>
-              <button class="btn btn-danger-ghost btn-sm" (click)="deleteGoal(row.goal.id)">{{ 'common.delete' | translate }}</button>
+            <div class="goal-header-actions" (click)="$event.stopPropagation()">
+              <button class="btn btn-ghost btn-sm" (click)="openEdit(card)">Editar</button>
+              <button class="btn btn-danger-ghost btn-sm" (click)="requestDelete(card.goal.id)">Excluir</button>
+              <span class="expand-icon">{{ expandedGoalId() === card.goal.id ? '▲' : '▼' }}</span>
             </div>
           </div>
 
-          <div class="goal-progress-bar">
-            <div class="goal-progress-fill" [style.width.%]="row.progress" [class.exceeded]="row.exceeded"></div>
-          </div>
-
-          <div class="goal-numbers">
-            <span class="goal-spent">{{ 'goals.spent' | translate }}: R$ {{ row.spent | number:'1.2-2' }}</span>
-            <span class="goal-limit">{{ 'goals.monthlyLimit' | translate }}: R$ {{ row.goal.monthlyLimit | number:'1.2-2' }}</span>
-            @if (row.exceeded) {
-              <span class="goal-exceeded">{{ 'goals.exceeded' | translate }}: R$ {{ (row.spent - row.goal.monthlyLimit) | number:'1.2-2' }}</span>
-            } @else {
-              <span class="goal-remaining">{{ 'goals.remaining' | translate }}: R$ {{ row.remaining | number:'1.2-2' }}</span>
+          <!-- Month grid (heat map) -->
+          <div class="month-grid">
+            @for (cell of card.cells; track cell.label) {
+              <div class="month-cell" [class.exceeded]="cell.exceeded" [title]="cell.label + ' — R$ ' + cell.spent + ' / R$ ' + cell.amount">
+                <div class="month-cell-label">{{ cell.label }}</div>
+                <div class="month-cell-bar">
+                  <div class="month-cell-fill"
+                       [style.height.%]="cell.progress"
+                       [style.background]="progressColor(cell.progress, cell.exceeded)"></div>
+                </div>
+                <div class="month-cell-pct">{{ cell.progress | number:'1.0-0' }}%</div>
+              </div>
             }
           </div>
-        </div>
-      }
 
-      @if (goalRows().length === 0) {
-        <p class="no-results">{{ 'common.noResults' | translate }}</p>
+          <!-- Expanded chart -->
+          @if (expandedGoalId() === card.goal.id) {
+            <div class="goal-chart-wrap">
+              <canvas baseChart
+                      [data]="card.chartConfig.data"
+                      [options]="card.chartConfig.options"
+                      [type]="'bar'">
+              </canvas>
+            </div>
+
+            <!-- Month detail table -->
+            <table class="month-table">
+              <thead>
+                <tr>
+                  <th>Mês</th>
+                  <th class="text-right">Limite</th>
+                  <th class="text-right">Gasto</th>
+                  <th class="text-right">Restante</th>
+                  <th class="text-right">%</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (cell of card.cells; track cell.label) {
+                  <tr [class.exceeded-row]="cell.exceeded">
+                    <td>{{ cell.label }}</td>
+                    <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
+                    <td class="text-right" [class.negative]="cell.exceeded">
+                      R$ {{ (cell.amount - cell.spent) | number:'1.2-2' }}
+                    </td>
+                    <td class="text-right">
+                      <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
+                        {{ cell.progress | number:'1.0-0' }}%
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
       }
     </div>
   }
 </div>
 
-@if (deletingGoalId()) {
-  <div class="modal-backdrop" (click)="deletingGoalId.set(null)"></div>
-  <div class="modal modal--sm"
-       tsiModalKey
-       [tsiModalKeyEnter]="confirmDeleteGoal.bind(this)"
-       [tsiModalKeyEscape]="cancelDeleteGoal.bind(this)">
+<!-- Delete confirm -->
+@if (deletingId()) {
+  <div class="modal-backdrop" (click)="cancelDelete()"></div>
+  <div class="modal modal--sm" tsiModalKey
+       [tsiModalKeyEnter]="confirmDelete.bind(this)"
+       [tsiModalKeyEscape]="cancelDelete.bind(this)">
     <div class="modal-header">
-      <h3 class="modal-title">{{ 'common.confirmDeleteTitle' | translate }}</h3>
-      <button class="modal-close" (click)="deletingGoalId.set(null)">✕</button>
+      <h3 class="modal-title">Excluir meta</h3>
+      <button class="modal-close" (click)="cancelDelete()">✕</button>
     </div>
-    <p class="modal-text">{{ 'common.confirmDeleteSimple' | translate }}</p>
+    <p class="modal-text">Todos os meses cadastrados para esta meta serão removidos. Confirma?</p>
     <div class="modal-actions">
-      <button class="btn btn-secondary" (click)="deletingGoalId.set(null)">{{ 'common.cancel' | translate }}</button>
-      <button class="btn btn-danger" (click)="confirmDeleteGoal()">{{ 'common.delete' | translate }}</button>
+      <button class="btn btn-secondary" (click)="cancelDelete()">Cancelar</button>
+      <button class="btn btn-danger" (click)="confirmDelete()">Excluir</button>
     </div>
   </div>
 }
 
+<!-- Create / Edit form -->
 @if (showForm()) {
   <div class="modal-backdrop" (click)="closeForm()"></div>
-  <div class="modal" (click)="$event.stopPropagation()"
+  <div class="modal goal-modal" (click)="$event.stopPropagation()"
        tsiModalKey
        [tsiModalKeyEnter]="saveGoal.bind(this)"
        [tsiModalKeyEscape]="closeForm.bind(this)">
     <div class="modal-header">
-      <h3 class="modal-title">{{ (editingId() ? 'goals.edit' : 'goals.add') | translate }}</h3>
+      <h3 class="modal-title">{{ editingId() ? 'Editar meta' : 'Nova meta' }}</h3>
       <button class="modal-close" (click)="closeForm()">✕</button>
     </div>
 
-    <div class="field" [class.has-value]="formCategoryId()" [class.field--invalid]="fi('cat', !!formCategoryId())" [class.field--valid]="fv('cat', !!formCategoryId())">
-      <select class="field-input" [value]="formCategoryId()" (change)="formCategoryId.set($any($event.target).value)" [disabled]="!!editingId()" (blur)="markTouched('cat')">
-        <option value="">--</option>
-        @for (cat of (editingId() ? categories() : categoriesWithoutGoal()); track cat.id) {
-          <option [value]="cat.id">{{ cat.name }}</option>
-        }
-      </select>
-      <label class="field-label">{{ 'common.category' | translate }}</label>
+    <!-- Name -->
+    <div class="field" [class.has-value]="formName()" [class.field--invalid]="saveAttempted() && !formName().trim()">
+      <input class="field-input" type="text" placeholder=" "
+             [value]="formName()" (input)="formName.set($any($event.target).value)" />
+      <label class="field-label">Nome da meta</label>
     </div>
 
-    <div class="field" [class.field--invalid]="fi('limit', (formMonthlyLimit() ?? 0) > 0)" [class.field--valid]="fv('limit', (formMonthlyLimit() ?? 0) > 0)">
-      <input class="field-input" type="number" min="0" step="0.01" placeholder=" "
-        [value]="formMonthlyLimit()"
-        (input)="formMonthlyLimit.set(+$any($event.target).value)"
-        (blur)="markTouched('limit')" />
-      <label class="field-label">{{ 'goals.monthlyLimit' | translate }}</label>
+    <!-- Type -->
+    <div class="form-row">
+      <label class="form-label">Tipo</label>
+      <div class="toggle-group">
+        <button class="toggle-btn" [class.active]="formType() === 'category'" (click)="formType.set('category')">Categoria</button>
+        <button class="toggle-btn" [class.active]="formType() === 'person'"   (click)="formType.set('person')">Pessoa</button>
+      </div>
     </div>
+
+    <!-- Category or Person -->
+    @if (formType() === 'category') {
+      <div class="field" [class.has-value]="formCategoryId()" [class.field--invalid]="saveAttempted() && !formCategoryId()">
+        <select class="field-input" [value]="formCategoryId()" (change)="formCategoryId.set($any($event.target).value)">
+          <option value="">--</option>
+          @for (cat of categories(); track cat.id) {
+            <option [value]="cat.id">{{ cat.name }}</option>
+          }
+        </select>
+        <label class="field-label">Categoria</label>
+      </div>
+    } @else {
+      <div class="field" [class.has-value]="formPersonId()" [class.field--invalid]="saveAttempted() && !formPersonId()">
+        <select class="field-input" [value]="formPersonId()" (change)="formPersonId.set($any($event.target).value)">
+          <option value="">--</option>
+          @for (p of people(); track p.id) {
+            <option [value]="p.id">{{ p.name }}</option>
+          }
+        </select>
+        <label class="field-label">Pessoa</label>
+      </div>
+    }
+
+    <!-- Period -->
+    <div class="form-row period-row">
+      <div class="period-block">
+        <label class="form-label">Início</label>
+        <div class="period-inputs">
+          <select class="field-input period-select" [value]="formStartMonth()" (change)="formStartMonth.set(+$any($event.target).value)">
+            @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
+              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+            }
+          </select>
+          <input class="field-input period-year" type="number" [value]="formStartYear()" (input)="formStartYear.set(+$any($event.target).value)" />
+        </div>
+      </div>
+      <span class="period-sep">→</span>
+      <div class="period-block">
+        <label class="form-label">Término</label>
+        <div class="period-inputs">
+          <select class="field-input period-select" [value]="formEndMonth()" (change)="formEndMonth.set(+$any($event.target).value)">
+            @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
+              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+            }
+          </select>
+          <input class="field-input period-year" type="number" [value]="formEndYear()" (input)="formEndYear.set(+$any($event.target).value)" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Default limit -->
+    <div class="field" [class.has-value]="formDefaultLimit()" [class.field--invalid]="saveAttempted() && !(formDefaultLimit()! > 0)">
+      <input class="field-input" type="number" min="0" step="0.01" placeholder=" "
+             [value]="formDefaultLimit()"
+             (input)="formDefaultLimit.set(+$any($event.target).value)" />
+      <label class="field-label">Limite padrão por mês (R$)</label>
+    </div>
+    <p class="form-hint">O limite será aplicado igualmente a todos os meses do período. Você pode ajustar cada mês individualmente depois.</p>
 
     <div class="modal-actions">
-      <button class="btn btn-ghost" (click)="closeForm()">{{ 'common.cancel' | translate }}</button>
-      <button class="btn btn-primary" [disabled]="saving() || !formCategoryId() || !formMonthlyLimit()" (click)="saveGoal()">
-        {{ 'common.save' | translate }}
+      <button class="btn btn-ghost" (click)="closeForm()">Cancelar</button>
+      <button class="btn btn-primary" [disabled]="saving()" (click)="saveGoal()">
+        {{ saving() ? 'Salvando...' : 'Salvar' }}
       </button>
     </div>
   </div>

@@ -100,24 +100,25 @@ export class AlertService {
     }
 
     for (const goal of goals) {
-      const spent = spentByCategory[goal.categoryId] ?? 0;
-      const cat = categories.find((c) => c.id === goal.categoryId);
-      const catName = cat?.name ?? goal.categoryId;
-      const pct = goal.monthlyLimit > 0 ? (spent / goal.monthlyLimit) * 100 : 0;
+      const monthLimit = goal.months?.[0]?.amount ?? 0;
+      const ref = goal.type === 'category' ? (goal.categoryId ?? '') : (goal.personId ?? '');
+      const spent = spentByCategory[ref] ?? 0;
+      const label = goal.name;
+      const pct = monthLimit > 0 ? (spent / monthLimit) * 100 : 0;
 
-      if (spent > goal.monthlyLimit) {
+      if (spent > monthLimit) {
         alerts.push({
           id: `goal-exceeded-${goal.id}`,
           level: 'danger',
-          title: `Meta ultrapassada: ${catName}`,
-          detail: `Gasto R$ ${spent.toFixed(2).replace('.', ',')} de R$ ${goal.monthlyLimit.toFixed(2).replace('.', ',')} (${pct.toFixed(0)}%)`,
+          title: `Meta ultrapassada: ${label}`,
+          detail: `Gasto R$ ${spent.toFixed(2).replace('.', ',')} de R$ ${monthLimit.toFixed(2).replace('.', ',')} (${pct.toFixed(0)}%)`,
         });
       } else if (pct >= 80) {
         alerts.push({
           id: `goal-near-${goal.id}`,
           level: 'warning',
-          title: `Meta quase atingida: ${catName}`,
-          detail: `${pct.toFixed(0)}% do limite mensal usado (R$ ${spent.toFixed(2).replace('.', ',')} / R$ ${goal.monthlyLimit.toFixed(2).replace('.', ',')})`,
+          title: `Meta quase atingida: ${label}`,
+          detail: `${pct.toFixed(0)}% do limite mensal usado (R$ ${spent.toFixed(2).replace('.', ',')} / R$ ${monthLimit.toFixed(2).replace('.', ',')})`,
         });
       }
     }

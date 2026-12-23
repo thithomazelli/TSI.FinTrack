@@ -27,6 +27,7 @@ interface GoalSummary {
   goal: Goal;
   category: Category | undefined;
   spent: number;
+  monthLimit: number;
   progress: number;
   exceeded: boolean;
 }
@@ -112,9 +113,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
     }
     return this.goals().map((g) => {
       const category = this.categories().find((c) => c.id === g.categoryId);
-      const spent = spentMap[g.categoryId] ?? 0;
-      const progress = g.monthlyLimit > 0 ? Math.min((spent / g.monthlyLimit) * 100, 100) : 0;
-      return { goal: g, category, spent, progress, exceeded: spent > g.monthlyLimit };
+      const monthLimit = g.months?.[0]?.amount ?? 0;
+      const ref = g.type === 'category' ? (g.categoryId ?? '') : (g.personId ?? '');
+      const spent = spentMap[ref] ?? 0;
+      const progress = monthLimit > 0 ? Math.min((spent / monthLimit) * 100, 100) : 0;
+      return { goal: g, category, spent, monthLimit, progress, exceeded: spent > monthLimit };
     });
   });
 
@@ -192,7 +195,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       .then((e) => this.entries.set(e))
       .catch((err: unknown) => this.logger.error('Failed to load entries', err));
 
-    this.goalService.getByMonth(y, m)
+    this.goalService.getByMonth(y, m as number)
       .then((g) => {
         this.goals.set(g);
         this.loading.set(false);
