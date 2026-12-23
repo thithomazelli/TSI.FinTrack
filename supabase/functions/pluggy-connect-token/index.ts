@@ -1,0 +1,51 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const PLUGGY_CLIENT_ID     = Deno.env.get('PLUGGY_CLIENT_ID')!;
+const PLUGGY_CLIENT_SECRET = Deno.env.get('PLUGGY_CLIENT_SECRET')!;
+const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')!;
+const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const PLUGGY_API           = 'https://api.pluggy.ai';
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+
+Deno.serve(async (req) => {
+  // Extract user from JWT
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const { data: { user }, error: authErr } = await supabase.auth.getUser(
+    authHeader.replace('Bearer ', '')
+  );
+  if (authErr || !user) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+  }
+
+  try {
+    // 1. Get Pluggy API key
+    const authRes = await fetch(`${PLUGGY_API}/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientId: PLUGGY_CLIENT_ID, clientSecret: PLUGGY_CLIENT_SECRET }),
+    });
+    if (!authRes.ok) throw new Error(`Pluggy auth failed: ${authRes.status}`);
+    const { apiKey } = await authRes.json();
+
+    // 2. Generate connect token for the widget
+    const tokenRes = await fetch(`${PLUGGY_API}/connect_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
+      body: JSON.stringify({}),
+    });
+    if (!tokenRes.ok) throw new Error(`Connect token failed: ${tokenRes.status}`);
+    const { accessToken } = await tokenRes.json();
+
+    return new Response(
+      JSON.stringify({ accessToken }),
+      { headers: { 'Content-Type': 'application/json' } }
+    );
+  } catch (err: any) {
+    console.error('pluggy-connect-token error:', err);
+    return new Response(
+      JSON.stringify({ error: err.message }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+});

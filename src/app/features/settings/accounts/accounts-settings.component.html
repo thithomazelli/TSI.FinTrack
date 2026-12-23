@@ -4,6 +4,11 @@
       <button class="btn btn-ghost btn-sm" (click)="toggleArchived()">
         {{ (showArchived() ? 'settings.showActive' : 'settings.showArchived') | translate }}
       </button>
+      @if (accounts().some(a => a.pluggyAccountId)) {
+        <button class="btn btn-secondary btn-sm" (click)="manualSync()" [disabled]="pluggySyncing()">
+          @if (pluggySyncing()) { Sincronizando… } @else { Sincronizar Open Finance }
+        </button>
+      }
       <button class="btn btn-primary" (click)="openCreate()">+ {{ 'settings.newAccount' | translate }}</button>
     </div>
   </div>
@@ -19,6 +24,7 @@
           <th>{{ 'common.name' | translate }}</th>
           <th>{{ 'common.type' | translate }}</th>
           <th>Classificação</th>
+          <th>Open Finance</th>
           <th class="th-right">{{ 'settings.balance' | translate }}</th>
           <th class="th-right">{{ 'settings.openedAt' | translate }}</th>
           <th class="th-right td-actions">{{ 'common.actions' | translate }}</th>
@@ -35,6 +41,20 @@
             </td>
             <td>{{ typeName(acc.typeId) }}</td>
             <td>{{ acc.kind === 'savings' ? 'Poupança / Investimento' : 'Conta Corrente' }}</td>
+            <td class="td-pluggy">
+              @if (acc.pluggyAccountId) {
+                <span class="badge badge-pluggy">Conectado</span>
+                @if (acc.pluggyLastSyncAt) {
+                  <span class="sync-date">{{ acc.pluggyLastSyncAt | date:'dd/MM HH:mm' }}</span>
+                }
+              } @else {
+                @if (!acc.isArchived) {
+                  <button class="btn-pluggy-link" (click)="openPluggyConnect(acc)">+ Conectar banco</button>
+                } @else {
+                  <span style="color:var(--color-text-muted)">—</span>
+                }
+              }
+            </td>
             <td [style.color]="acc.balance >= 0 ? '#059669' : '#dc2626'" style="text-align:right; font-weight:600">
               {{ acc.balance | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
             </td>
@@ -47,6 +67,9 @@
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                   {{ 'common.edit' | translate }}
                 </button>
+                @if (acc.pluggyAccountId) {
+                  <button class="btn-action btn-action--warn" (click)="unlinkPluggy(acc)">Desconectar</button>
+                }
                 <button class="btn-action btn-action--danger" (click)="confirmDelete(acc)">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
                   {{ 'common.archive' | translate }}
@@ -132,6 +155,30 @@
     <div class="modal-actions">
       <button class="btn btn-secondary" (click)="cancelDelete()">{{ 'common.cancel' | translate }}</button>
       <button class="btn-danger" (click)="archive()" [disabled]="saving()">{{ 'common.archive' | translate }}</button>
+    </div>
+  </div>
+}
+
+@if (showPluggyModal()) {
+  <div class="modal-backdrop" (click)="showPluggyModal.set(false)"></div>
+  <div class="modal modal--sm">
+    <div class="modal-header">
+      <h3 class="modal-title">Conectar ao Open Finance</h3>
+      <button class="modal-close" (click)="showPluggyModal.set(false)">✕</button>
+    </div>
+    <p class="pluggy-info">
+      Conecte <strong>{{ pluggyLinkTarget()?.name }}</strong> à sua conta bancária via Open Finance.
+      Escolha a data de início da importação:
+    </p>
+    <div class="field">
+      <input class="field-input" type="date" placeholder=" " [(ngModel)]="pluggySyncSince" />
+      <label class="field-label">Importar transações desde</label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" (click)="showPluggyModal.set(false)">Cancelar</button>
+      <button class="btn btn-primary" (click)="startPluggyWidget()" [disabled]="pluggyConnecting()">
+        @if (pluggyConnecting()) { Abrindo widget… } @else { Continuar }
+      </button>
     </div>
   </div>
 }

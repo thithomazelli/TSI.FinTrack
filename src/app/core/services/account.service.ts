@@ -19,6 +19,10 @@ function fromDb(row: any): Account {
     isArchived: row.is_archived,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    pluggyItemId: row.pluggy_item_id ?? null,
+    pluggyAccountId: row.pluggy_account_id ?? null,
+    pluggySyncSince: row.pluggy_sync_since ?? null,
+    pluggyLastSyncAt: row.pluggy_last_sync_at ?? null,
   };
 }
 
@@ -107,6 +111,54 @@ export class AccountService {
       .from(TABLE)
       .update({ is_archived: false, updated_at: new Date().toISOString() })
       .eq('id', id)
+      .eq('owner_id', this.ownerId)
+      .then(({ error }) => {
+        if (error) throw error;
+      });
+  }
+
+  async getPluggyConnectToken(): Promise<string> {
+    const session = await this.supabase.client.auth.getSession();
+    const token = session.data.session?.access_token;
+    const res = await fetch(
+      `${this.supabase.url}/functions/v1/pluggy-connect-token`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) throw new Error(`Connect token error: ${res.status}`);
+    const { accessToken } = await res.json();
+    return accessToken as string;
+  }
+
+  async linkPluggy(accountId: string, pluggyItemId: string, pluggyAccountId: string, syncSince: string): Promise<Account> {
+    return this.supabase.client
+      .from(TABLE)
+      .update({
+        pluggy_item_id: pluggyItemId,
+        pluggy_account_id: pluggyAccountId,
+        pluggy_sync_since: syncSince,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', accountId)
+      .eq('owner_id', this.ownerId)
+      .select()
+      .single()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return fromDb(data);
+      });
+  }
+
+  async unlinkPluggy(accountId: string): Promise<void> {
+    return this.supabase.client
+      .from(TABLE)
+      .update({
+        pluggy_item_id: null,
+        pluggy_account_id: null,
+        pluggy_sync_since: null,
+        pluggy_last_sync_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', accountId)
       .eq('owner_id', this.ownerId)
       .then(({ error }) => {
         if (error) throw error;

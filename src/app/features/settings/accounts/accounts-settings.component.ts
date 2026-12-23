@@ -18,6 +18,13 @@ import { ToastService } from '../../../shared/services/toast.service';
 import { Account, AccountKind } from '../../../core/models/interfaces/account.interface';
 import { DomainList } from '../../../core/models/interfaces/domain-list.interface';
 
+declare const PluggyConnect: (config: {
+  connectToken: string;
+  onSuccess: (data: { item: { id: string }; selectedAccountId?: string }) => void;
+  onError: (err: unknown) => void;
+  onClose: () => void;
+}) => { init: () => void };
+
 @Component({
     selector: 'tsi-accounts-settings',
     imports: [TranslatePipe, CurrencyPipe, DatePipe, FormsModule, DateLangDirective, ModalKeyDirective, CurrencyMaskDirective],
@@ -39,6 +46,13 @@ export class AccountsSettingsComponent implements OnInit {
   readonly editingId = signal<string | null>(null);
   readonly showForm = signal(false);
   readonly deletingItem = signal<Account | null>(null);
+
+  // Pluggy connect state
+  readonly pluggyConnecting = signal(false);
+  readonly pluggySyncing = signal(false);
+  readonly pluggyLinkTarget = signal<Account | null>(null);
+  readonly showPluggyModal = signal(false);
+  pluggySyncSince = new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString().split('T')[0];
 
   formName = '';
   formTypeId = '';
@@ -161,5 +175,99 @@ export class AccountsSettingsComponent implements OnInit {
 
   typeName(typeId: string | null): string {
     return this.accountTypes().find(t => t.id === typeId)?.name ?? '';
+  }
+
+  // ── Pluggy Open Finance ──────────────────────────────────────────────────
+
+  openPluggyConnect(account: Account): void {
+    this.pluggyLinkTarget.set(account);
+    this.pluggySyncSince = new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString().split('T')[0];
+    this.showPluggyModal.set(true);
+  }
+
+  async startPluggyWidget(): Promise<void> {
+    const account = this.pluggyLinkTarget();
+    if (!account) return;
+    this.pluggyConnecting.set(true);
+    try {
+      const accessToken = await this.accountService.getPluggyConnectToken();
+      await this.loadPluggyScript();
+      PluggyConnect({
+        connectToken: accessToken,
+        onSuccess: ({ item }) => {
+          this.showPluggyModal.set(false);
+          this.pluggyConnecting.set(false);
+          this.linkAccount(account.id, item.id, this.pluggySyncSince);
+        },
+        onError: (err) => {
+          this.logger.error('Pluggy widget error', err);
+          this.toast.error('Erro ao conectar com o banco.');
+          this.pluggyConnecting.set(false);
+        },
+        onClose: () => {
+          this.pluggyConnecting.set(false);
+        },
+      }).init();
+    } catch (err) {
+      this.logger.error('Failed to start Pluggy widget', err);
+      this.toast.error('Erro ao iniciar conexão Pluggy.');
+      this.pluggyConnecting.set(false);
+    }
+  }
+
+  private async linkAccount(accountId: string, itemId: string, syncSince: string): Promise<void> {
+    // For now we use the itemId as pluggy_account_id placeholder;
+    // the nightly sync fetches accounts for the item and updates the actual pluggy_account_id
+    try {
+      const updated = await this.accountService.linkPluggy(accountId, itemId, itemId, syncSince);
+      this.accounts.update(list => list.map(a => a.id === accountId ? updated : a));
+      this.toast.success('Conta bancária conectada! A primeira sincronização ocorrerá esta noite.');
+    } catch (err) {
+      this.logger.error('Failed to link account', err);
+      this.toast.error('Erro ao vincular conta.');
+    }
+  }
+
+  async unlinkPluggy(account: Account): Promise<void> {
+    if (!confirm(`Desconectar "${account.name}" do Open Finance? O histórico importado será mantido.`)) return;
+    try {
+      await this.accountService.unlinkPluggy(account.id);
+      this.accounts.update(list => list.map(a => a.id === account.id ? { ...a, pluggyItemId: null, pluggyAccountId: null, pluggySyncSince: null, pluggyLastSyncAt: null } : a));
+      this.toast.success('Conta desconectada.');
+    } catch (err) {
+      this.logger.error('Failed to unlink', err);
+      this.toast.error('Erro ao desconectar conta.');
+    }
+  }
+
+  async manualSync(): Promise<void> {
+    this.pluggySyncing.set(true);
+    try {
+      const session = await this.accountService['supabase'].client.auth.getSession();
+      const token = session.data.session?.access_token;
+      const res = await fetch(
+        `${this.accountService['supabase'].url}/functions/v1/pluggy-sync`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}' }
+      );
+      const result = await res.json();
+      this.toast.success(`Sincronizado! ${result.imported ?? 0} novo(s), ${result.matched ?? 0} para confirmar.`);
+      this.load();
+    } catch (err) {
+      this.logger.error('Manual sync failed', err);
+      this.toast.error('Erro na sincronização.');
+    } finally {
+      this.pluggySyncing.set(false);
+    }
+  }
+
+  private loadPluggyScript(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (typeof PluggyConnect !== 'undefined') { resolve(); return; }
+      const script = document.createElement('script');
+      script.src = 'https://cdn.pluggy.ai/pluggy-connect/v2.0.0/pluggy-connect.js';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('Failed to load Pluggy Connect script'));
+      document.head.appendChild(script);
+    });
   }
 }

@@ -11,4 +11,8 @@ export interface Account {
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
+  pluggyItemId?: string | null;
+  pluggyAccountId?: string | null;
+  pluggySyncSince?: string | null;
+  pluggyLastSyncAt?: string | null;
 }

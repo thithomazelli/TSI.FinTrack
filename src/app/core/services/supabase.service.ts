@@ -4,6 +4,7 @@ import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
 export class SupabaseService {
+  readonly url = environment.supabaseUrl;
   readonly client: SupabaseClient = createClient(
     environment.supabaseUrl,
     environment.supabaseAnonKey
