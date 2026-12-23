@@ -5,7 +5,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DateLangDirective } from '../../../shared/directives/date-lang.directive';
 import { ModalKeyDirective } from '../../../shared/directives/modal-key.directive';
@@ -25,9 +25,23 @@ declare const PluggyConnect: (config: {
   onClose: () => void;
 }) => { init: () => void };
 
+interface PluggyAccount {
+  id: string;
+  name: string;
+  number: string;
+  balance: number;
+  type: string;
+  subtype: string;
+}
+
+interface AccountMapping {
+  pluggyAccount: PluggyAccount;
+  localAccountId: string; // '' = skip
+}
+
 @Component({
     selector: 'tsi-accounts-settings',
-    imports: [TranslatePipe, CurrencyPipe, DatePipe, FormsModule, DateLangDirective, ModalKeyDirective, CurrencyMaskDirective],
+    imports: [TranslatePipe, CurrencyPipe, DatePipe, DecimalPipe, FormsModule, DateLangDirective, ModalKeyDirective, CurrencyMaskDirective],
     templateUrl: './accounts-settings.component.html',
     styleUrls: ['./accounts-settings.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -52,6 +66,11 @@ export class AccountsSettingsComponent implements OnInit {
   readonly pluggySyncing = signal(false);
   readonly pluggyLinkTarget = signal<Account | null>(null);
   readonly showPluggyModal = signal(false);
+  readonly showMappingModal = signal(false);
+  readonly pluggyAccountsFound = signal<PluggyAccount[]>([]);
+  readonly mappings = signal<AccountMapping[]>([]);
+  readonly savingMappings = signal(false);
+  pendingItemId = '';
   pluggySyncSince = new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString().split('T')[0];
 
   formName = '';
@@ -186,8 +205,6 @@ export class AccountsSettingsComponent implements OnInit {
   }
 
   async startPluggyWidget(): Promise<void> {
-    const account = this.pluggyLinkTarget();
-    if (!account) return;
     this.pluggyConnecting.set(true);
     try {
       const accessToken = await this.accountService.getPluggyConnectToken();
@@ -197,7 +214,7 @@ export class AccountsSettingsComponent implements OnInit {
         onSuccess: ({ item }) => {
           this.showPluggyModal.set(false);
           this.pluggyConnecting.set(false);
-          this.linkAccount(account.id, item.id, this.pluggySyncSince);
+          this.openMappingStep(item.id);
         },
         onError: (err) => {
           this.logger.error('Pluggy widget error', err);
@@ -215,16 +232,67 @@ export class AccountsSettingsComponent implements OnInit {
     }
   }
 
-  private async linkAccount(accountId: string, itemId: string, syncSince: string): Promise<void> {
-    // For now we use the itemId as pluggy_account_id placeholder;
-    // the nightly sync fetches accounts for the item and updates the actual pluggy_account_id
+  private async openMappingStep(itemId: string): Promise<void> {
+    this.pendingItemId = itemId;
+    this.pluggyConnecting.set(true);
     try {
-      const updated = await this.accountService.linkPluggy(accountId, itemId, itemId, syncSince);
-      this.accounts.update(list => list.map(a => a.id === accountId ? updated : a));
-      this.toast.success('Conta bancária conectada! A primeira sincronização ocorrerá esta noite.');
+      const session = await this.accountService['supabase'].client.auth.getSession();
+      const token = session.data.session?.access_token;
+      const res = await fetch(
+        `${this.accountService['supabase'].url}/functions/v1/pluggy-accounts?itemId=${itemId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) throw new Error(`pluggy-accounts: ${res.status}`);
+      const { accounts } = await res.json() as { accounts: PluggyAccount[] };
+
+      this.pluggyAccountsFound.set(accounts);
+
+      // Pre-fill: if only one local account was targeted, map first found to it
+      const target = this.pluggyLinkTarget();
+      const initial: AccountMapping[] = accounts.map((pa, i) => ({
+        pluggyAccount: pa,
+        localAccountId: i === 0 && target ? target.id : '',
+      }));
+      this.mappings.set(initial);
+      this.showMappingModal.set(true);
     } catch (err) {
-      this.logger.error('Failed to link account', err);
-      this.toast.error('Erro ao vincular conta.');
+      this.logger.error('Failed to load Pluggy accounts', err);
+      this.toast.error('Erro ao listar contas do banco. Tente novamente.');
+    } finally {
+      this.pluggyConnecting.set(false);
+    }
+  }
+
+  updateMapping(pluggyId: string, localAccountId: string): void {
+    this.mappings.update(list =>
+      list.map(m => m.pluggyAccount.id === pluggyId ? { ...m, localAccountId } : m)
+    );
+  }
+
+  async saveMappings(): Promise<void> {
+    const toSave = this.mappings().filter(m => m.localAccountId);
+    if (!toSave.length) { this.toast.error('Selecione ao menos uma conta para vincular.'); return; }
+
+    this.savingMappings.set(true);
+    try {
+      for (const m of toSave) {
+        const updated = await this.accountService.linkPluggy(
+          m.localAccountId,
+          this.pendingItemId,
+          m.pluggyAccount.id,
+          this.pluggySyncSince,
+        );
+        this.accounts.update(list => list.map(a => a.id === m.localAccountId ? updated : a));
+      }
+      this.showMappingModal.set(false);
+      this.toast.success(`${toSave.length} conta(s) vinculada(s)! Sincronização iniciada.`);
+      // Trigger immediate sync
+      void this.manualSync();
+    } catch (err) {
+      this.logger.error('Failed to save mappings', err);
+      this.toast.error('Erro ao salvar vínculos.');
+    } finally {
+      this.savingMappings.set(false);
     }
   }
 

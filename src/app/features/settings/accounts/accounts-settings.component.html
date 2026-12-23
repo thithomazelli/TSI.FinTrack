@@ -167,8 +167,8 @@
       <button class="modal-close" (click)="showPluggyModal.set(false)">✕</button>
     </div>
     <p class="pluggy-info">
-      Conecte <strong>{{ pluggyLinkTarget()?.name }}</strong> à sua conta bancária via Open Finance.
-      Escolha a data de início da importação:
+      Conecte suas contas bancárias via Open Finance (Pluggy).
+      O widget do banco abrirá na próxima etapa — você poderá escolher quais contas vincular, incluindo <strong>Cofrinhos</strong>.
     </p>
     <div class="field">
       <input class="field-input" type="date" placeholder=" " [(ngModel)]="pluggySyncSince" />
@@ -178,6 +178,54 @@
       <button class="btn btn-secondary" (click)="showPluggyModal.set(false)">Cancelar</button>
       <button class="btn btn-primary" (click)="startPluggyWidget()" [disabled]="pluggyConnecting()">
         @if (pluggyConnecting()) { Abrindo widget… } @else { Continuar }
+      </button>
+    </div>
+  </div>
+}
+
+@if (showMappingModal()) {
+  <div class="modal-backdrop"></div>
+  <div class="modal modal--mapping">
+    <div class="modal-header">
+      <h3 class="modal-title">Vincular contas do banco</h3>
+    </div>
+    <p class="pluggy-info">
+      Encontramos <strong>{{ pluggyAccountsFound().length }}</strong> conta(s) no banco.
+      Escolha qual conta local corresponde a cada uma — ou selecione "Ignorar" para não importar.
+    </p>
+
+    <div class="mapping-list">
+      @for (m of mappings(); track m.pluggyAccount.id) {
+        <div class="mapping-row">
+          <div class="mapping-bank">
+            <span class="mapping-name">{{ m.pluggyAccount.name }}</span>
+            <span class="mapping-meta">
+              {{ m.pluggyAccount.subtype || m.pluggyAccount.type }}
+              @if (m.pluggyAccount.number) { · {{ m.pluggyAccount.number }} }
+              · R$ {{ m.pluggyAccount.balance | number:'1.2-2':'pt-BR' }}
+            </span>
+          </div>
+          <div class="mapping-arrow">→</div>
+          <div class="mapping-local">
+            <select class="field-input mapping-select"
+                    [value]="m.localAccountId"
+                    (change)="updateMapping(m.pluggyAccount.id, $any($event.target).value)">
+              <option value="">Ignorar</option>
+              @for (acc of accounts(); track acc.id) {
+                @if (!acc.isArchived) {
+                  <option [value]="acc.id">{{ acc.name }}</option>
+                }
+              }
+            </select>
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-secondary" (click)="showMappingModal.set(false)">Cancelar</button>
+      <button class="btn btn-primary" (click)="saveMappings()" [disabled]="savingMappings()">
+        @if (savingMappings()) { Salvando… } @else { Confirmar e sincronizar }
       </button>
     </div>
   </div>
