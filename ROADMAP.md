@@ -1,6 +1,6 @@
 # TSI.FinTrack — Roadmap de Melhorias
 
-> Última atualização: Dezembro/2026
+> Última atualização: Dezembro/2026 (rev 2)
 
 ---
 
@@ -50,9 +50,22 @@ ALTER TABLE entries      ADD COLUMN display_description TEXT;
 - [ ] Deduplicação inteligente — cruzar por `valor + data + descrição aproximada` antes de inserir
 - [ ] Conciliação automática — quando transação importada bate com projetada, marcar como `REALIZED`
 
+### Deduplicação com lançamentos manuais
+
+Lançamentos manuais **não são substituídos automaticamente**. O fluxo é:
+
+1. Sync encontra transação importada que bate com um lançamento manual existente (mesmo valor + data próxima + descrição similar)
+2. Usuário é **notificado via Telegram**: "Encontrei uma transação de R$ 500 em 15/01 (Supermercado Extra) que pode ser o mesmo que seu lançamento manual 'Feira semanal'. São a mesma coisa?"
+   - Botões: **[✅ Sim, vincular]** / **[➕ Não, criar nova]** / **[🔍 Ver detalhes]**
+3. Se confirmar: lançamento manual recebe `pluggy_transaction_id` e status `REALIZED`; transação importada não é criada como duplicata
+4. Se negar: ambos coexistem; a transação importada entra normalmente
+
+**Widget "Pendentes de confirmação"** na Home — card separado do "sem categoria", listando pares aguardando decisão do usuário.
+
 ### Classificação via Telegram
-- [ ] Transações importadas sem categoria disparam mensagem no Telegram com botões inline
-- [ ] Resposta atualiza categoria + `display_description` no banco imediatamente
+- [ ] Transações importadas sem categoria disparam mensagem no Telegram com botões inline de categorias
+- [ ] Na **mesma operação** de categorização, perguntar pela `display_description`: "Quer dar um nome mais claro? (ex: 'Supermercado Pão de Açúcar')" — responder ou `/pular`
+- [ ] Resposta atualiza `category_id` + `display_description` no banco imediatamente
 - [ ] Comando `/sync` para disparar sincronização manual pelo Telegram
 
 ### Widget "Pendentes" na Home
@@ -85,6 +98,52 @@ Aguardando feedback do usuário tela a tela. Telas identificadas:
 
 ---
 
+## 🟣 Metas e Objetivos (módulo revisado)
+
+### Tipos de meta
+
+| Tipo | Descrição |
+|------|-----------|
+| **Por categoria** | Limite máximo de gasto em uma categoria no período |
+| **Por pessoa** | Limite máximo que uma pessoa específica pode utilizar no período |
+
+### Período e independência mensal
+
+- Ao cadastrar, informar **mês/ano de início** e **mês/ano de término**
+- O sistema expande a meta em **registros mensais independentes** — cada mês pode ter seu próprio valor limite
+- Flexibilizar um mês (ex: férias em julho) não altera os demais
+- Exemplo: meta "Alimentação — R$ 2.000/mês" de Jan/2027 a Dez/2027 → 12 registros; em julho pode ser ajustada para R$ 3.000 sem impactar os outros
+
+### Schema sugerido
+```sql
+CREATE TABLE goals (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id     UUID NOT NULL REFERENCES auth.users(id),
+  name         TEXT NOT NULL,
+  type         TEXT NOT NULL CHECK (type IN ('category', 'person')),
+  category_id  UUID REFERENCES categories(id),  -- preenchido quando type = 'category'
+  person_id    UUID REFERENCES persons(id),      -- preenchido quando type = 'person'
+  created_at   TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE goal_months (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  goal_id    UUID NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  year       INT NOT NULL,
+  month      INT NOT NULL CHECK (month BETWEEN 1 AND 12),
+  amount     NUMERIC(12,2) NOT NULL,  -- limite para este mês específico
+  UNIQUE (goal_id, year, month)
+);
+```
+
+### Alertas e notificações
+
+- **Dashboard** — barra de progresso por meta do mês atual; cor verde → amarelo → vermelho conforme consumo
+- **Telegram** — alerta quando atingir 80% e 100% do limite: "⚠️ Alimentação: R$ 1.650 de R$ 2.000 usados (82%)"
+- Alertas consideram ambos os tipos: categoria e pessoa
+
+---
+
 ## 🟠 Painel de Controle Inteligente (novo módulo)
 
 ### Funcionalidades planejadas
@@ -96,6 +155,7 @@ Aguardando feedback do usuário tela a tela. Telas identificadas:
 **Gastos acima do padrão**
 - Compara gasto atual por categoria com média dos últimos 3 meses
 - Destaque visual para categorias acima da média
+- Integrado com alertas de metas quando configuradas
 
 **Sugestões de economia**
 - Baseadas no histórico: "Você gastou R$ 800 em delivery este mês, 60% acima da sua média"
@@ -103,10 +163,10 @@ Aguardando feedback do usuário tela a tela. Telas identificadas:
 
 **Projeção de fechamento do mês**
 - Com base no ritmo atual de gastos, como o mês vai fechar
-- Comparação com mês anterior e meta definida
+- Comparação com mês anterior e metas definidas
 
 **Alertas inteligentes**
-- Limiar configurável por categoria
+- Limiar configurável por categoria e por pessoa (via módulo de Metas)
 - Notificação via Telegram quando ultrapassado
 
 ---
