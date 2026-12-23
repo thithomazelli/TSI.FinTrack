@@ -136,6 +136,13 @@ CREATE TABLE goal_months (
 );
 ```
 
+### Painel de metas (visualização mês a mês)
+
+- **Visão geral** — grid com todos os meses do período da meta; cada célula mostra % consumida com cor (verde / amarelo / vermelho)
+- **Detalhe por mês** — ao clicar em um mês: gráfico de barras com gasto real vs limite, discriminado por categoria ou por pessoa
+- **Linha de tendência** — gráfico de evolução do gasto ao longo dos meses do período, comparado com o limite configurado em cada um
+- **Resumo de desempenho** — quantos meses ficaram dentro da meta, quantos ultrapassaram, e por qual margem média
+
 ### Alertas e notificações
 
 - **Dashboard** — barra de progresso por meta do mês atual; cor verde → amarelo → vermelho conforme consumo
