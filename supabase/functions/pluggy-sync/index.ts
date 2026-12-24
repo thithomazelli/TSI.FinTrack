@@ -27,6 +27,23 @@ async function getPluggyToken(): Promise<string> {
   return data.apiKey as string;
 }
 
+async function refreshItem(apiKey: string, itemId: string): Promise<void> {
+  await fetch(`${PLUGGY_API}/items/${itemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
+    body: JSON.stringify({}),
+  });
+  // Poll until UPDATED or timeout (max 30s)
+  for (let i = 0; i < 10; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const r = await fetch(`${PLUGGY_API}/items/${itemId}`, { headers: { 'X-API-KEY': apiKey } });
+    if (!r.ok) break;
+    const item = await r.json();
+    if (item.status === 'UPDATED' || item.status === 'PARTIAL_SUCCESS') break;
+    if (item.status === 'ERROR' || item.status === 'LOGIN_ERROR') break;
+  }
+}
+
 async function fetchTransactions(
   apiKey: string,
   accountId: string,
@@ -193,7 +210,7 @@ Deno.serve(async (req) => {
     // Load all connected accounts
     let query = supabase
       .from('accounts')
-      .select('id, owner_id, name, pluggy_account_id, pluggy_sync_since')
+      .select('id, owner_id, name, pluggy_item_id, pluggy_account_id, pluggy_sync_since')
       .not('pluggy_account_id', 'is', null)
       .not('pluggy_sync_since', 'is', null);
 
@@ -202,8 +219,17 @@ Deno.serve(async (req) => {
     const { data: accounts, error } = await query;
     if (error) throw error;
 
+    // Refresh each unique Pluggy item before fetching transactions
+    const refreshedItems = new Set<string>();
+    for (const acc of accounts ?? []) {
+      if (acc.pluggy_item_id && !refreshedItems.has(acc.pluggy_item_id)) {
+        await refreshItem(apiKey, acc.pluggy_item_id);
+        refreshedItems.add(acc.pluggy_item_id);
+      }
+    }
+
     const totals = { imported: 0, matched: 0, duplicates: 0 };
-    const ownerSummaries: Record<string, string[]> = {};
+    const ownerSummaries: Record<string, { imported: number; matched: number }> = {};
 
     for (const acc of accounts ?? []) {
       const result = await syncAccount(
