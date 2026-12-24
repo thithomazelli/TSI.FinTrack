@@ -332,7 +332,7 @@ export class AccountsSettingsComponent implements OnInit {
     return new Promise((resolve, reject) => {
       if (typeof PluggyConnect !== 'undefined') { resolve(); return; }
       const script = document.createElement('script');
-      script.src = 'https://cdn.pluggy.ai/pluggy-connect/v2.0.0/pluggy-connect.js';
+      script.src = 'https://cdn.pluggy.ai/pluggy-connect/latest/pluggy-connect.js';
       script.onload = () => resolve();
       script.onerror = () => reject(new Error('Failed to load Pluggy Connect script'));
       document.head.appendChild(script);
