@@ -40,6 +40,6 @@ export class AppComponent {
   readonly menuOpen = signal(false);
 
   getRouteAnimationData(outlet: RouterOutlet) {
-    return outlet?.activatedRouteData?.['animation'] ?? outlet?.activatedRoute?.snapshot?.url?.[0]?.path ?? '';
+    return outlet?.isActivated ? (outlet.activatedRouteData?.['animation'] ?? '') : '';
   }
 }
