@@ -224,8 +224,12 @@ export class AccountsSettingsComponent implements OnInit {
       return;
     }
     try {
-      const PluggyConnectClass = (window as any)['PluggyConnect'];
-      if (!PluggyConnectClass) throw new Error('PluggyConnect not found in window after script load');
+      const w = window as any;
+      const PluggyConnectClass = w['PluggyConnect'] ?? w['pluggyConnect'] ?? w['Pluggy'] ?? w['PluggySDK'];
+      if (!PluggyConnectClass) {
+        const pluggyKeys = Object.keys(w).filter(k => k.toLowerCase().includes('pluggy'));
+        throw new Error(`PluggyConnect not found. Keys: ${pluggyKeys.join(',') || 'none'}`);
+      }
       new PluggyConnectClass({
         connectToken: accessToken,
         onSuccess: ({ item }: any) => {
