@@ -206,17 +206,34 @@ export class AccountsSettingsComponent implements OnInit {
 
   async startPluggyWidget(): Promise<void> {
     this.pluggyConnecting.set(true);
+    let accessToken: string;
     try {
-      const accessToken = await this.accountService.getPluggyConnectToken();
+      accessToken = await this.accountService.getPluggyConnectToken();
+    } catch (err) {
+      this.logger.error('Failed to get connect token', err);
+      this.toast.error('Erro ao obter token Pluggy.');
+      this.pluggyConnecting.set(false);
+      return;
+    }
+    try {
       await this.loadPluggyScript();
-      PluggyConnect({
+    } catch (err) {
+      this.logger.error('Failed to load Pluggy script', err);
+      this.toast.error('Erro ao carregar script Pluggy (CDN).');
+      this.pluggyConnecting.set(false);
+      return;
+    }
+    try {
+      const fn = (window as any)['PluggyConnect'] ?? (typeof PluggyConnect !== 'undefined' ? PluggyConnect : null);
+      if (!fn) throw new Error('PluggyConnect not found in window after script load');
+      fn({
         connectToken: accessToken,
-        onSuccess: ({ item }) => {
+        onSuccess: ({ item }: any) => {
           this.showPluggyModal.set(false);
           this.pluggyConnecting.set(false);
           this.openMappingStep(item.id);
         },
-        onError: (err) => {
+        onError: (err: any) => {
           this.logger.error('Pluggy widget error', err);
           this.toast.error('Erro ao conectar com o banco.');
           this.pluggyConnecting.set(false);
@@ -224,10 +241,10 @@ export class AccountsSettingsComponent implements OnInit {
         onClose: () => {
           this.pluggyConnecting.set(false);
         },
-      }).init();
+      }).open();
     } catch (err) {
-      this.logger.error('Failed to start Pluggy widget', err);
-      this.toast.error('Erro ao iniciar conexão Pluggy.');
+      this.logger.error('Failed to init Pluggy widget', err);
+      this.toast.error(`Erro ao abrir widget: ${(err as any)?.message ?? err}`);
       this.pluggyConnecting.set(false);
     }
   }
