@@ -204,6 +204,23 @@ Deno.serve(async (req) => {
   }
   try {
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+
+    // Diagnostic mode: ?diag=1
+    if (new URL(req.url).searchParams.get('diag')) {
+      const apiKey = await getPluggyToken();
+      const ITEM_ID = '10d2a3b4-2ee8-4f5d-b0ef-b89e641a8af1'; // MeuPluggy Itaú
+      const ACCT_ID = 'b545e58a-872f-423b-9d9e-4d0d49d097cd'; // Itaú checking
+      const [itemRes, txRes] = await Promise.all([
+        fetch(`${PLUGGY_API}/items/${ITEM_ID}`, { headers: { 'X-API-KEY': apiKey } }),
+        fetch(`${PLUGGY_API}/transactions?accountId=${ACCT_ID}&pageSize=5`, { headers: { 'X-API-KEY': apiKey } }),
+      ]);
+      return new Response(JSON.stringify({
+        apiKey: apiKey.slice(0, 8) + '...',
+        item: { status: itemRes.status, body: await itemRes.json().catch(() => itemRes.text()) },
+        tx:   { status: txRes.status,   body: await txRes.json().catch(() => txRes.text()) },
+      }), { headers: { ...CORS, 'Content-Type': 'application/json' } });
+    }
+
     const filterOwnerId = body.owner_id as string | undefined;
 
     const apiKey = await getPluggyToken();
