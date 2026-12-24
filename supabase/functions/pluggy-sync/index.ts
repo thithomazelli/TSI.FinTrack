@@ -8,6 +8,12 @@ const PLUGGY_API           = 'https://api.pluggy.ai';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+};
+
 // ── Pluggy auth ──────────────────────────────────────────────────────────────
 
 async function getPluggyToken(): Promise<string> {
@@ -173,6 +179,9 @@ async function notifyUser(ownerId: string, summary: string): Promise<void> {
 // ── Handler ──────────────────────────────────────────────────────────────────
 
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS });
+  }
   try {
     // Accept POST with optional { owner_id } to sync a specific user,
     // or no body to sync all connected users (called by pg_cron)
@@ -231,13 +240,13 @@ Deno.serve(async (req) => {
 
     return new Response(
       JSON.stringify({ ok: true, ...totals }),
-      { headers: { 'Content-Type': 'application/json' } }
+      { headers: { ...CORS, 'Content-Type': 'application/json' } }
     );
   } catch (err: any) {
     console.error('pluggy-sync error:', err);
     return new Response(
       JSON.stringify({ ok: false, error: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
+      { status: 500, headers: { ...CORS, 'Content-Type': 'application/json' } }
     );
   }
 });
