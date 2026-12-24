@@ -339,3 +339,21 @@
   font-size: 0.9rem;
   color: var(--color-text);
 }
+
+.pending-card {
+  display: flex; align-items: center; gap: 1rem;
+  background: rgba(234,179,8,.12); border: 1px solid rgba(234,179,8,.35);
+  border-radius: var(--radius-lg); padding: .85rem 1.1rem;
+  margin-bottom: 1rem;
+
+  .pending-icon { font-size: 1.5rem; }
+  .pending-body { flex: 1; display: flex; flex-direction: column; gap: .2rem;
+    strong { font-size: .95rem; color: var(--color-text); }
+    .pending-hint { font-size: .78rem; color: var(--color-text-2); }
+  }
+  .pending-link {
+    font-size: .82rem; font-weight: 600; color: var(--color-primary);
+    text-decoration: none; white-space: nowrap;
+    &:hover { text-decoration: underline; }
+  }
+}

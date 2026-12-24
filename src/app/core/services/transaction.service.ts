@@ -175,6 +175,7 @@ export class TransactionService {
     if (payload.creditCardId !== undefined) row['credit_card_id'] = payload.creditCardId;
     if (payload.status !== undefined) row['status'] = payload.status;
     if (payload.labels !== undefined) row['labels'] = payload.labels;
+    if ((payload as any).displayDescription !== undefined) row['display_description'] = (payload as any).displayDescription ?? null;
     if (payload.originalCurrency !== undefined) row['original_currency'] = payload.originalCurrency;
     if (payload.originalAmount !== undefined) row['original_amount'] = payload.originalAmount;
     if (payload.exchangeRate !== undefined) row['exchange_rate'] = payload.exchangeRate;
@@ -384,7 +385,9 @@ export class TransactionService {
       originalCurrency: r.original_currency, originalAmount: r.original_amount,
       exchangeRate: r.exchange_rate, paymentDate: r.payment_date,
       paymentMethod: r.payment_method, labels: r.labels ?? [],
-      position: r.position ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
+      position: r.position ?? undefined,
+      displayDescription: r.display_description ?? null,
+      createdAt: r.created_at, updatedAt: r.updated_at,
     };
   }
 

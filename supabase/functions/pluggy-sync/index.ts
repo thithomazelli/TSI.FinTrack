@@ -214,18 +214,18 @@ Deno.serve(async (req) => {
       totals.matched    += result.matched;
       totals.duplicates += result.duplicates;
 
-      if (!ownerSummaries[acc.owner_id]) ownerSummaries[acc.owner_id] = [];
-      if (result.imported > 0 || result.matched > 0) {
-        ownerSummaries[acc.owner_id].push(
-          `<b>${acc.name}</b>: ${result.imported} nova(s), ${result.matched} para confirmar`
-        );
-      }
+      if (!ownerSummaries[acc.owner_id]) ownerSummaries[acc.owner_id] = { imported: 0, matched: 0 };
+      ownerSummaries[acc.owner_id].imported += result.imported;
+      ownerSummaries[acc.owner_id].matched  += result.matched;
     }
 
-    // Notify each user via Telegram
-    for (const [ownerId, lines] of Object.entries(ownerSummaries)) {
-      if (!lines.length) continue;
-      const msg = `🔄 <b>Sincronização concluída</b>\n\n${lines.join('\n')}\n\nAbra o app para classificar ou confirmar os lançamentos.`;
+    // Notify each user via Telegram (invite to /pendentes instead of full summary)
+    for (const [ownerId, counts] of Object.entries(ownerSummaries as Record<string, { imported: number; matched: number }>)) {
+      if (!counts.imported && !counts.matched) continue;
+      const lines: string[] = [];
+      if (counts.imported > 0) lines.push(`📥 ${counts.imported} nova(s) transação(ões) importada(s)`);
+      if (counts.matched  > 0) lines.push(`❓ ${counts.matched} transação(ões) aguardando confirmação de duplicata`);
+      const msg = `🔄 <b>Sincronização concluída!</b>\n\n${lines.join('\n')}\n\nUse /pendentes para classificar.`;
       await notifyUser(ownerId, msg);
     }
 

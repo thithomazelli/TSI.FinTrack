@@ -16,6 +16,7 @@ import { GoalService } from '../../core/services/goal.service';
 import { CategoryService } from '../../core/services/category.service';
 import { AlertService, Alert } from '../../core/services/alert.service';
 import { LoggingService } from '../../core/services/logging.service';
+import { SupabaseService } from '../../core/services/supabase.service';
 import { Transaction } from '../../core/models/interfaces/transaction.interface';
 import { Entry } from '../../core/models/interfaces/entry.interface';
 import { Goal } from '../../core/models/interfaces/goal.interface';
@@ -46,6 +47,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly categoryService = inject(CategoryService);
   private readonly alertService = inject(AlertService);
   private readonly logger = inject(LoggingService);
+  private readonly supabase = inject(SupabaseService);
 
   readonly transactions = signal<Transaction[]>([]);
   readonly entries = signal<Entry[]>([]);
@@ -54,6 +56,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly alerts = signal<Alert[]>([]);
   readonly dismissedAlertIds = signal<Set<string>>(new Set());
   readonly loading = signal(false);
+  readonly pluggyPendingCount = signal(0);
   readonly carouselIndex = signal(0);
   private carouselTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -139,6 +142,17 @@ export class DashboardComponent implements OnInit, OnDestroy {
       .then((cats) => this.categories.set(cats))
       .catch((err: unknown) => this.logger.error('Failed to load categories', err));
     this.loadData();
+    this.loadPluggyPending();
+  }
+
+  private loadPluggyPending(): void {
+    Promise.resolve(
+      this.supabase.client
+        .from('pluggy_transactions')
+        .select('id', { count: 'exact', head: true })
+        .in('status', ['PENDING', 'MATCHED'])
+    ).then(({ count }: { count: number | null }) => this.pluggyPendingCount.set(count ?? 0))
+     .catch(() => {});
   }
 
   ngOnDestroy(): void {

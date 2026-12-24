@@ -89,6 +89,18 @@
       </div>
     </div>
 
+    <!-- Pluggy pending card -->
+    @if (pluggyPendingCount() > 0) {
+      <div class="pending-card">
+        <span class="pending-icon">📥</span>
+        <div class="pending-body">
+          <strong>{{ pluggyPendingCount() }} transaç{{ pluggyPendingCount() === 1 ? 'ão' : 'ões' }} aguardando classificação</strong>
+          <span class="pending-hint">Use /pendentes no Telegram ou acesse Movimentos</span>
+        </div>
+        <a class="pending-link" routerLink="/movimentos">Ver →</a>
+      </div>
+    }
+
     <!-- Goals grid -->
     @if (goalSummaries().length > 0) {
       <section class="dashboard-section">

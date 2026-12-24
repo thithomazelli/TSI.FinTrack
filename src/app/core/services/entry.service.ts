@@ -149,6 +149,7 @@ export class EntryService {
     if (payload.accountId !== undefined) row['account_id'] = payload.accountId;
     if (payload.labels !== undefined) row['labels'] = payload.labels;
     if (payload.status !== undefined) row['status'] = payload.status;
+    if ((payload as any).displayDescription !== undefined) row['display_description'] = (payload as any).displayDescription ?? null;
 
     return this.supabase.client
       .from(TABLE)
@@ -220,6 +221,7 @@ export class EntryService {
       typeId: r.type_id, accountId: r.account_id,
       recurringTemplateId: r.recurring_template_id,
       labels: r.labels ?? [], position: r.position ?? undefined,
+      displayDescription: r.display_description ?? null,
       installmentNumber: installMatch ? parseInt(installMatch[1]) : null,
       totalInstallments: installMatch ? parseInt(installMatch[2]) : null,
       createdAt: r.created_at, updatedAt: r.updated_at,

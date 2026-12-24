@@ -59,6 +59,7 @@ export interface MovimentoItem {
   /** Purchase date for credit card transactions; null for others. */
   purchaseDate: string | null;
   description: string;
+  displayDescription?: string | null;
   amount: number;
   status: string;
   categoryId?: string;
@@ -220,6 +221,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       date: e.date,
       purchaseDate: null,
       description: e.description,
+      displayDescription: e.displayDescription,
       amount: e.amount,
       status: e.status ?? 'REALIZED',
       accountId: e.accountId,
@@ -234,6 +236,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       date: t.date,
       purchaseDate: t.purchaseDate,
       description: t.description,
+      displayDescription: t.displayDescription,
       amount: t.amount,
       status: t.status,
       categoryId: t.categoryId,
@@ -698,6 +701,28 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
 
   // Single delete confirm
   readonly deletingItem = signal<MovimentoItem | null>(null);
+
+  // Inline display_description editing
+  readonly editingDisplayId   = signal<string | null>(null);
+  readonly editingDisplayValue = signal('');
+
+  startEditDisplay(item: MovimentoItem): void {
+    this.editingDisplayId.set(item.id);
+    this.editingDisplayValue.set(item.displayDescription ?? '');
+  }
+
+  cancelEditDisplay(): void { this.editingDisplayId.set(null); }
+
+  async saveDisplayDescription(item: MovimentoItem): Promise<void> {
+    const val = this.editingDisplayValue().trim() || null;
+    if (item.kind === 'entry') {
+      await this.entryService.update(item.id, { displayDescription: val } as any);
+    } else if (item.kind === 'transaction') {
+      await this.transactionService.update(item.id, { displayDescription: val } as any);
+    }
+    this.editingDisplayId.set(null);
+    this.load();
+  }
 
   // Savings movement edit
   readonly editingSavingsItem = signal<MovimentoItem | null>(null);

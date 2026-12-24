@@ -23,6 +23,7 @@ export interface Transaction {
   exchangeRate: number | null;
   labels: string[];
   position?: number;
+  displayDescription?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -424,7 +424,20 @@
         </td>
         <td (dblclick)="item.kind !== 'savings' && openEdit(item)" (contextmenu)="onRowContextMenu($event, item)">
           <div class="desc-cell">
-            <span>{{ item.description }}</span>
+            @if (editingDisplayId() === item.id) {
+              <input class="display-desc-input" type="text" [value]="editingDisplayValue()" (input)="editingDisplayValue.set($any($event.target).value)"
+                (keyup.enter)="saveDisplayDescription(item)"
+                (keyup.escape)="cancelEditDisplay()"
+                (click)="$event.stopPropagation()"
+                placeholder="Nome amigável (Enter para salvar)" />
+            } @else {
+              <span [title]="item.displayDescription ? item.description : ''">
+                {{ item.displayDescription || item.description }}
+              </span>
+              @if (item.kind !== 'savings') {
+                <button class="edit-display-btn" title="Editar nome" (click)="$event.stopPropagation(); startEditDisplay(item)">✏️</button>
+              }
+            }
             @if ($any(item.raw).totalInstallments > 1) {
               <span class="sub-badge">{{ $any(item.raw).installmentNumber }}/{{ $any(item.raw).totalInstallments }}</span>
             }

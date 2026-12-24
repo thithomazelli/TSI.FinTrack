@@ -10,6 +10,7 @@ export interface Entry {
   labels: string[];
   status?: string;
   position?: number;
+  displayDescription?: string | null;
   installmentNumber: number | null;
   totalInstallments: number | null;
   createdAt: string;

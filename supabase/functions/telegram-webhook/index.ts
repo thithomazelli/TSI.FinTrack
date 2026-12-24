@@ -70,7 +70,8 @@ type SessionStep =
   | 'awaiting_installments'
   | 'awaiting_people'
   | 'awaiting_status'
-  | 'awaiting_confirm';
+  | 'awaiting_confirm'
+  | 'awaiting_pluggy_display';
 
 interface SessionData {
   description?: string;
@@ -91,6 +92,8 @@ interface SessionData {
   totalInstallments?: number | null;
   people?: string[];
   status?: string;
+  // Pluggy classification flow
+  pluggyTxId?: string;
 }
 
 async function getSession(chatId: number): Promise<{ step: SessionStep; data: SessionData } | null> {
@@ -715,6 +718,21 @@ async function handleSessionMessage(
       await send(chatId, '⚠️ Use os botões acima para confirmar ou cancelar o lançamento.');
       break;
     }
+
+    case 'awaiting_pluggy_display': {
+      const userId = await getUserIdFromChat(chatId);
+      if (!userId) { await send(chatId, '⚠️ Conta não vinculada.'); break; }
+      const txId = session.data.pluggyTxId;
+      if (!txId) { await clearSession(chatId); break; }
+      const display = text.trim() === '-' ? null : text.trim();
+      await supabase.from('pluggy_transactions')
+        .update({ display_description: display, status: 'CONFIRMED', updated_at: new Date().toISOString() })
+        .eq('id', txId);
+      await clearSession(chatId);
+      await send(chatId, `✅ Transação salva${display ? ` como "<b>${display}</b>"` : ''}!`);
+      await sendNextForClassification(chatId, userId);
+      break;
+    }
   }
 }
 
@@ -756,6 +774,8 @@ async function handleAjuda(chatId: number) {
     '➕ /add — registrar um gasto\n' +
     '   • Sem argumentos: fluxo guiado passo a passo\n' +
     '   • Com argumentos: <code>/add ifood 45,90 alimentação</code>\n\n' +
+    '📥 /pendentes — classificar transações importadas do banco\n\n' +
+    '🔄 /sync — sincronizar agora com o banco (Pluggy)\n\n' +
     '🗑️ /cancelar — cancela um lançamento em andamento\n\n' +
     '❓ /ajuda — mostra esta mensagem'
   );
@@ -826,23 +846,30 @@ async function handleFaturas(chatId: number, userId: string) {
 async function handleMetas(chatId: number, userId: string) {
   const { year, month } = currentYearMonth();
   const { start, end } = monthDateRange(year, month);
-  const [{ data: goals }, { data: txs }, { data: cats }] = await Promise.all([
-    supabase.from('goals').select('*').eq('owner_id', userId).eq('year', year).eq('month', month),
+  // goal_months stores per-month limits; goals holds the category reference
+  const [{ data: goalMonths }, { data: txs }, { data: cats }] = await Promise.all([
+    supabase
+      .from('goal_months')
+      .select('id, amount, goal_id, goals!inner(category_id, owner_id)')
+      .eq('year', year)
+      .eq('month', month)
+      .eq('goals.owner_id', userId),
     supabase.from('transactions').select('amount, category_id').eq('owner_id', userId).eq('status', 'REALIZED').gte('date', start).lte('date', end),
     supabase.from('categories').select('id, name').eq('owner_id', userId),
   ]);
-  if (!goals?.length) { await send(chatId, '🎯 Nenhuma meta definida para este mês.'); return; }
+  if (!goalMonths?.length) { await send(chatId, '🎯 Nenhuma meta definida para este mês.'); return; }
   const spentMap: Record<string, number> = {};
   for (const t of (txs ?? [])) {
     if (t.category_id) spentMap[t.category_id] = (spentMap[t.category_id] ?? 0) + t.amount;
   }
-  const lines = goals.map((g: { category_id: string; monthly_limit: number }) => {
-    const cat  = (cats ?? []).find((c: { id: string }) => c.id === g.category_id) as { name: string } | undefined;
-    const spent = spentMap[g.category_id] ?? 0;
-    const pct   = g.monthly_limit > 0 ? (spent / g.monthly_limit) * 100 : 0;
+  const lines = goalMonths.map((gm: { amount: number; goals: { category_id: string } }) => {
+    const catId = gm.goals?.category_id;
+    const cat   = (cats ?? []).find((c: { id: string }) => c.id === catId) as { name: string } | undefined;
+    const spent = spentMap[catId] ?? 0;
+    const pct   = gm.amount > 0 ? (spent / gm.amount) * 100 : 0;
     const bar   = '█'.repeat(Math.round(pct / 10)).padEnd(10, '░');
-    const icon  = spent > g.monthly_limit ? '🔴' : pct >= 80 ? '🟡' : '🟢';
-    return `${icon} <b>${cat?.name ?? g.category_id}</b>\n   ${bar} ${pct.toFixed(0)}% — ${fmt(spent)} / ${fmt(g.monthly_limit)}`;
+    const icon  = spent > gm.amount ? '🔴' : pct >= 80 ? '🟡' : '🟢';
+    return `${icon} <b>${cat?.name ?? catId}</b>\n   ${bar} ${pct.toFixed(0)}% — ${fmt(spent)} / ${fmt(gm.amount)}`;
   }).join('\n\n');
   await send(chatId, `🎯 <b>Metas — ${String(month).padStart(2,'0')}/${year}</b>\n\n${lines}`);
 }
@@ -880,6 +907,117 @@ async function handleAddOneShot(chatId: number, userId: string, args: string) {
   // Store in session and show confirmation
   const sessionData: SessionData = { description, amount, date, categoryId, categoryName, creditCardId: null, accountId: null, people: [] };
   await askConfirm(chatId, sessionData);
+}
+
+// ─── Pluggy classification helpers ───────────────────────────────────────────
+
+async function sendMatchedTx(chatId: number, tx: any) {
+  const matchedDesc   = tx.matched_desc   ?? tx.description;
+  const matchedAmount = tx.matched_amount ?? tx.amount;
+  const matchedDate   = tx.matched_date   ?? tx.date;
+  const txShort = (tx.id as string).slice(0, 8);
+  await send(chatId,
+    `❓ <b>Possível duplicata encontrada</b>\n\n` +
+    `📌 <b>Importado do banco:</b>\n` +
+    `   ${fmt(tx.amount)} · ${formatDateBR(tx.date)} · <code>${tx.description}</code>\n\n` +
+    `📋 <b>Lançamento manual similar:</b>\n` +
+    `   ${fmt(matchedAmount)} · ${formatDateBR(matchedDate)} · <code>${matchedDesc}</code>\n\n` +
+    `São a mesma transação?`,
+    {
+      reply_markup: {
+        inline_keyboard: [[
+          { text: '✅ Sim, vincular',     callback_data: `pmy:${txShort}` },
+          { text: '➕ Não, criar separado', callback_data: `pmn:${txShort}` },
+        ]],
+      },
+    }
+  );
+}
+
+async function sendPendingTx(chatId: number, userId: string, tx: any) {
+  const { data: cats } = await supabase
+    .from('categories').select('id, name').eq('owner_id', userId).order('name').limit(8);
+  const { data: accRow } = await supabase
+    .from('accounts').select('name').eq('id', tx.account_id).maybeSingle();
+  const accLabel = accRow?.name ?? '—';
+  const txShort = (tx.id as string).slice(0, 8);
+
+  const rows: { text: string; callback_data: string }[][] = [];
+  const items = (cats ?? []) as { id: string; name: string }[];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2).map(c => ({
+      text: c.name,
+      callback_data: `pcat:${txShort}:${c.id.slice(0, 8)}`,
+    })));
+  }
+  rows.push([{ text: '➡️ Pular categoria', callback_data: `psk:${txShort}` }]);
+
+  await send(chatId,
+    `💳 <b>Nova transação importada</b>\n\n` +
+    `📌 <code>${tx.description}</code>\n` +
+    `💰 ${fmt(tx.amount)}\n` +
+    `📅 ${formatDateBR(tx.date)}\n` +
+    `🏦 ${accLabel}\n\n` +
+    `📁 Qual a categoria?`,
+    { reply_markup: { inline_keyboard: rows } }
+  );
+}
+
+async function sendNextForClassification(chatId: number, userId: string) {
+  // Priority 1: MATCHED (potential duplicates)
+  const { data: matchedTxs } = await supabase
+    .from('pluggy_transactions')
+    .select('*, entries!matched_entry_id(description, amount, date)')
+    .eq('owner_id', userId)
+    .eq('status', 'MATCHED')
+    .order('date', { ascending: false })
+    .limit(1);
+
+  if (matchedTxs?.length) {
+    const tx  = matchedTxs[0];
+    const ent = (tx as any).entries;
+    const enriched = {
+      ...tx,
+      matched_desc:   ent?.description ?? null,
+      matched_amount: ent?.amount      ?? null,
+      matched_date:   ent?.date        ?? null,
+    };
+    await sendMatchedTx(chatId, enriched);
+    return;
+  }
+
+  // Priority 2: PENDING (new transactions to classify)
+  const { data: pendingTxs } = await supabase
+    .from('pluggy_transactions')
+    .select('*')
+    .eq('owner_id', userId)
+    .eq('status', 'PENDING')
+    .order('date', { ascending: false })
+    .limit(1);
+
+  if (pendingTxs?.length) {
+    await sendPendingTx(chatId, userId, pendingTxs[0]);
+    return;
+  }
+
+  await send(chatId, '✅ <b>Tudo classificado!</b> Nenhuma transação pendente.');
+}
+
+// ─── Command handlers (Pluggy) ────────────────────────────────────────────────
+
+async function handlePendentes(chatId: number, userId: string) {
+  await sendNextForClassification(chatId, userId);
+}
+
+async function handleSync(chatId: number, userId: string) {
+  await send(chatId, '🔄 Sincronização iniciada! Aguarde alguns instantes e use /pendentes para ver os resultados.');
+  try {
+    await fetch(`${SUPABASE_URL}/functions/v1/pluggy-sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner_id: userId }),
+    });
+  } catch (_) { /* fire and forget */ }
 }
 
 async function handleCallback(cq: { id: string; data: string; message: { chat: { id: number } } }) {
@@ -923,6 +1061,94 @@ async function handleCallback(cq: { id: string; data: string; message: { chat: {
     await supabase.from('transactions').delete().eq('id', txId);
     await answerCallback(cq.id, 'Cancelado');
     await send(chatId, '🗑️ Lançamento cancelado.');
+  }
+
+  // ── Pluggy classification callbacks ──────────────────────────────────────
+  const userId = await getUserIdFromChat(chatId);
+  if (!userId) { await answerCallback(cq.id, 'Conta não vinculada'); return; }
+
+  if (cbData.startsWith('pcat:')) {
+    // pcat:<txShort>:<catShort>
+    const parts = cbData.split(':');
+    const txShort  = parts[1];
+    const catShort = parts[2];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    const { data: catRow } = await supabase
+      .from('categories').select('id, name').like('id', `${catShort}%`).eq('owner_id', userId).maybeSingle();
+    await supabase.from('pluggy_transactions')
+      .update({ category_id: catRow?.id ?? null, updated_at: new Date().toISOString() })
+      .eq('id', txRow.id);
+    await answerCallback(cq.id, `Categoria: ${catRow?.name ?? '?'}`);
+    // Ask for display_description
+    await setSession(chatId, 'awaiting_pluggy_display', { pluggyTxId: txRow.id });
+    await send(chatId, `✅ Categoria <b>${catRow?.name ?? '?'}</b> salva!\n\nQual o nome que quer exibir para essa transação?\n(Ou envie <code>-</code> para usar a descrição original)`);
+    return;
+  }
+
+  if (cbData.startsWith('psk:')) {
+    // Skip category
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    await setSession(chatId, 'awaiting_pluggy_display', { pluggyTxId: txRow.id });
+    await answerCallback(cq.id, 'Categoria pulada');
+    await send(chatId, `Qual o nome que quer exibir para essa transação?\n(Ou envie <code>-</code> para usar a descrição original)`);
+    return;
+  }
+
+  if (cbData.startsWith('pdsk:')) {
+    // Skip display_description (keep original)
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    await supabase.from('pluggy_transactions')
+      .update({ status: 'CONFIRMED', updated_at: new Date().toISOString() })
+      .eq('id', txRow.id);
+    await clearSession(chatId);
+    await answerCallback(cq.id, 'Salvo!');
+    await send(chatId, '✅ Transação salva!');
+    await sendNextForClassification(chatId, userId);
+    return;
+  }
+
+  if (cbData.startsWith('pmy:')) {
+    // Merge with matched entry (PROJECTED→REALIZED)
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id, matched_entry_id, amount, date').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    // Update the matched entry to REALIZED
+    if (txRow.matched_entry_id) {
+      await supabase.from('entries')
+        .update({ status: 'REALIZED', amount: txRow.amount, date: txRow.date, updated_at: new Date().toISOString() })
+        .eq('id', txRow.matched_entry_id);
+    }
+    await supabase.from('pluggy_transactions')
+      .update({ status: 'CONFIRMED', updated_at: new Date().toISOString() })
+      .eq('id', txRow.id);
+    await answerCallback(cq.id, 'Vinculado!');
+    await send(chatId, '✅ Lançamento vinculado e marcado como <b>Realizado</b>!');
+    await sendNextForClassification(chatId, userId);
+    return;
+  }
+
+  if (cbData.startsWith('pmn:')) {
+    // Keep as new separate transaction (don't merge)
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    // Set to PENDING so user can classify category next
+    await supabase.from('pluggy_transactions')
+      .update({ status: 'PENDING', matched_entry_id: null, updated_at: new Date().toISOString() })
+      .eq('id', txRow.id);
+    await answerCallback(cq.id, 'Criando separado');
+    await sendPendingTx(chatId, userId, txRow);
+    return;
   }
 }
 
@@ -992,8 +1218,10 @@ Deno.serve(async (req) => {
     case '/saldo':    await handleSaldo(chatId, userId);     break;
     case '/poupanca': await handlePoupanca(chatId, userId);  break;
     case '/faturas':  await handleFaturas(chatId, userId);   break;
-    case '/metas':    await handleMetas(chatId, userId);     break;
-    case '/resumo':   await handleResumo(chatId, userId);    break;
+    case '/metas':      await handleMetas(chatId, userId);           break;
+    case '/resumo':     await handleResumo(chatId, userId);          break;
+    case '/pendentes':  await handlePendentes(chatId, userId);       break;
+    case '/sync':       await handleSync(chatId, userId);            break;
     default:
       if (session) {
         await send(chatId, '⚠️ Você tem um lançamento em andamento.\nUse /cancelar para desistir, ou continue respondendo as perguntas.');
