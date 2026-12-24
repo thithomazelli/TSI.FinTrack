@@ -359,11 +359,12 @@ export class AccountsSettingsComponent implements OnInit {
         { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}' }
       );
       const result = await res.json();
+      if (!res.ok) throw new Error(result.error ?? `HTTP ${res.status}`);
       this.syncResult.set({ ok: true, imported: result.imported ?? 0, matched: result.matched ?? 0 });
       this.load();
     } catch (err) {
       this.logger.error('Manual sync failed', err);
-      this.syncResult.set({ ok: false, imported: 0, matched: 0, error: 'Erro na sincronização. Tente novamente.' });
+      this.syncResult.set({ ok: false, imported: 0, matched: 0, error: (err as any)?.message ?? 'Erro na sincronização. Tente novamente.' });
     } finally {
       this.pluggySyncing.set(false);
     }
