@@ -25,6 +25,27 @@ async function getPluggyToken(): Promise<string> {
   return data.apiKey as string;
 }
 
+async function refreshItem(apiKey: string, itemId: string): Promise<void> {
+  const patch = await fetch(`${PLUGGY_API}/items/${itemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
+    body: JSON.stringify({}),
+  });
+  if (!patch.ok) {
+    console.error(`[pluggy-sync] PATCH item ${itemId} failed: ${patch.status}`);
+    return;
+  }
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    const r = await fetch(`${PLUGGY_API}/items/${itemId}`, { headers: { 'X-API-KEY': apiKey } });
+    if (!r.ok) break;
+    const item = await r.json();
+    console.log(`[pluggy-sync] item ${itemId} status=${item.status}`);
+    if (item.status === 'UPDATED' || item.status === 'PARTIAL_SUCCESS') break;
+    if (item.status === 'ERROR' || item.status === 'LOGIN_ERROR') break;
+  }
+}
+
 async function fetchTransactions(
   apiKey: string,
   accountId: string,
@@ -189,14 +210,14 @@ Deno.serve(async (req) => {
 
     let acctQuery = supabase
       .from('accounts')
-      .select('id, owner_id, name, pluggy_account_id, pluggy_sync_since')
+      .select('id, owner_id, name, pluggy_item_id, pluggy_account_id, pluggy_sync_since')
       .not('pluggy_account_id', 'is', null)
       .not('pluggy_sync_since', 'is', null);
     if (filterOwnerId) acctQuery = acctQuery.eq('owner_id', filterOwnerId);
 
     let ccQuery = supabase
       .from('credit_cards')
-      .select('id, owner_id, name, pluggy_account_id, pluggy_sync_since')
+      .select('id, owner_id, name, pluggy_item_id, pluggy_account_id, pluggy_sync_since')
       .not('pluggy_account_id', 'is', null)
       .not('pluggy_sync_since', 'is', null);
     if (filterOwnerId) ccQuery = ccQuery.eq('owner_id', filterOwnerId);
@@ -206,6 +227,16 @@ Deno.serve(async (req) => {
     if (e2) throw e2;
 
     console.log(`[pluggy-sync] accounts=${accounts?.length ?? 0} credit_cards=${cards?.length ?? 0}`);
+
+    // Refresh each unique MeuPluggy item before fetching transactions
+    const refreshedItems = new Set<string>();
+    const allRecords = [...(accounts ?? []), ...(cards ?? [])];
+    for (const rec of allRecords) {
+      if (rec.pluggy_item_id && !refreshedItems.has(rec.pluggy_item_id)) {
+        await refreshItem(apiKey, rec.pluggy_item_id);
+        refreshedItems.add(rec.pluggy_item_id);
+      }
+    }
 
     const totals = { imported: 0, matched: 0, duplicates: 0 };
     const ownerSummaries: Record<string, { imported: number; matched: number }> = {};

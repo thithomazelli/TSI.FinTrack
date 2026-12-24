@@ -3,55 +3,6 @@
   gap: 10px;
 }
 
-/* ── local modal styles (global doesn't penetrate encapsulation) ── */
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(3px);
-  z-index: 400;
-  animation: fadeIn 0.2s ease both;
-}
-
-.modal {
-  position: fixed;
-  top: 50% !important;
-  left: 50% !important;
-  transform: translate(-50%, -50%) !important;
-  z-index: 401;
-  width: min(680px, calc(100vw - 2rem));
-  background: var(--color-surface);
-  border-radius: var(--radius-lg);
-  padding: 1.75rem;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
-  animation: modalIn 0.22s cubic-bezier(0.4, 0, 0.2, 1) both;
-  overflow-y: auto;
-  max-height: calc(100dvh - 2rem);
-  overscroll-behavior: contain;
-
-  &--sm { width: min(480px, calc(100vw - 2rem)); }
-
-  @media (max-width: 480px) {
-    width: calc(100vw - 1.5rem);
-    padding: 1.25rem;
-  }
-}
-
-.modal-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  margin: 0 0 1.25rem;
-  color: var(--color-text);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--color-border);
-}
 
 .form-row {
   display: flex;
@@ -110,9 +61,6 @@
   margin-bottom: 0.25rem;
 }
 
-@keyframes fadeIn  { from { opacity: 0 } to { opacity: 1 } }
-@keyframes scaleIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.96) } to { opacity: 1; transform: translate(-50%, -50%) scale(1) } }
-@keyframes slideUp { from { transform: translateY(100%) } to { transform: translateY(0) } }
 
 .settings-table {
   width: 100%;
@@ -232,9 +180,6 @@
 }
 
 /* ── Mapping modal ── */
-.modal--mapping {
-  width: min(780px, 95vw);
-}
 
 .mapping-list {
   display: flex;
@@ -295,10 +240,6 @@
   justify-content: center;
   padding: 3rem 2.5rem;
   min-height: 280px;
-  width: min(520px, calc(100vw - 2rem));
-  left: 50% !important;
-  right: auto !important;
-  transform: translate(-50%, -50%) !important;
 }
 
 .sync-spinner-wrap,
