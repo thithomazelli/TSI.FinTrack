@@ -360,7 +360,8 @@ export class AccountsSettingsComponent implements OnInit {
       );
       const result = await res.json();
       if (!res.ok) throw new Error(result.error ?? `HTTP ${res.status}`);
-      this.syncResult.set({ ok: true, imported: result.imported ?? 0, matched: result.matched ?? 0 });
+      const errMsg = result.errors?.length ? result.errors.join(' | ') : undefined;
+      this.syncResult.set({ ok: true, imported: result.imported ?? 0, matched: result.matched ?? 0, error: errMsg });
       this.load();
     } catch (err) {
       this.logger.error('Manual sync failed', err);
