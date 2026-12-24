@@ -245,7 +245,7 @@ export class AccountsSettingsComponent implements OnInit {
         onClose: () => {
           this.pluggyConnecting.set(false);
         },
-      }).open();
+      }).init();
     } catch (err) {
       this.logger.error('Failed to init Pluggy widget', err);
       this.toast.error(`Erro ao abrir widget: ${(err as any)?.message ?? err}`);
