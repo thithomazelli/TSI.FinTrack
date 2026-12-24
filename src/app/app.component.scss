@@ -17,6 +17,11 @@
   transition: background var(--transition);
 }
 
+.route-container {
+  position: relative;
+  min-height: calc(100dvh - 60px);
+}
+
 .sidebar-backdrop {
   display: none;
 

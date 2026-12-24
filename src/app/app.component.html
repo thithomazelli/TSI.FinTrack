@@ -8,7 +8,9 @@
   <div class="main-layout">
     <tsi-header (menuToggle)="menuOpen.set(!menuOpen())" />
     <main class="main-content">
-      <router-outlet />
+      <div [@routeAnimations]="getRouteAnimationData(outlet)" class="route-container">
+        <router-outlet #outlet="outlet" />
+      </div>
     </main>
   </div>
 } @else {

@@ -1,4 +1,5 @@
 import { ApplicationConfig, APP_INITIALIZER, LOCALE_ID } from '@angular/core';
+import { provideAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, withHashLocation } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideTranslateService } from '@ngx-translate/core';
@@ -12,6 +13,7 @@ function initializeLanguage(languageService: LanguageService): () => void {
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    provideAnimations(),
     provideRouter(routes, withHashLocation()),
     provideHttpClient(),
     provideTranslateService(),
