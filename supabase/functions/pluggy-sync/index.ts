@@ -50,9 +50,15 @@ async function fetchTransactions(
   from: string,
 ): Promise<any[]> {
   const url = `${PLUGGY_API}/transactions?accountId=${accountId}&from=${from}&pageSize=500`;
+  console.log(`[pluggy-sync] fetching transactions: ${url}`);
   const res = await fetch(url, { headers: { 'X-API-KEY': apiKey } });
-  if (!res.ok) throw new Error(`Pluggy transactions failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text();
+    console.error(`[pluggy-sync] transactions error ${res.status}: ${body}`);
+    throw new Error(`Pluggy transactions failed: ${res.status}`);
+  }
   const data = await res.json();
+  console.log(`[pluggy-sync] accountId=${accountId} from=${from} total=${data.total} results=${data.results?.length ?? 0}`);
   return data.results ?? [];
 }
 
