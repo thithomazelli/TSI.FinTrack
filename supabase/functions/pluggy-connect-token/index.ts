@@ -35,7 +35,10 @@ Deno.serve(async (req) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ clientId: PLUGGY_CLIENT_ID, clientSecret: PLUGGY_CLIENT_SECRET }),
     });
-    if (!authRes.ok) throw new Error(`Pluggy auth failed: ${authRes.status}`);
+    if (!authRes.ok) {
+      const authBody = await authRes.text();
+      throw new Error(`Pluggy auth failed: ${authRes.status} - ${authBody}`);
+    }
     const { apiKey } = await authRes.json();
 
     // 2. Generate connect token for the widget
@@ -44,7 +47,10 @@ Deno.serve(async (req) => {
       headers: { 'Content-Type': 'application/json', 'X-API-KEY': apiKey },
       body: JSON.stringify({}),
     });
-    if (!tokenRes.ok) throw new Error(`Connect token failed: ${tokenRes.status}`);
+    if (!tokenRes.ok) {
+      const tokenBody = await tokenRes.text();
+      throw new Error(`Connect token failed: ${tokenRes.status} - ${tokenBody}`);
+    }
     const { accessToken } = await tokenRes.json();
 
     return new Response(
