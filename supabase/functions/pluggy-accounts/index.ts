@@ -6,6 +6,12 @@ const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const PLUGGY_API           = 'https://api.pluggy.ai';
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+};
+
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
 
 async function getPluggyToken(): Promise<string> {
@@ -30,19 +36,23 @@ export interface PluggyAccount {
 }
 
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS });
+  }
+
   // Auth check
   const authHeader = req.headers.get('Authorization') ?? '';
   const { data: { user }, error: authErr } = await supabase.auth.getUser(
     authHeader.replace('Bearer ', '')
   );
   if (authErr || !user) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: CORS });
   }
 
   const url = new URL(req.url);
   const itemId = url.searchParams.get('itemId');
   if (!itemId) {
-    return new Response(JSON.stringify({ error: 'itemId required' }), { status: 400 });
+    return new Response(JSON.stringify({ error: 'itemId required' }), { status: 400, headers: CORS });
   }
 
   try {
@@ -65,13 +75,13 @@ Deno.serve(async (req) => {
 
     return new Response(
       JSON.stringify({ accounts }),
-      { headers: { 'Content-Type': 'application/json' } }
+      { headers: { ...CORS, 'Content-Type': 'application/json' } }
     );
   } catch (err: any) {
     console.error('pluggy-accounts error:', err);
     return new Response(
       JSON.stringify({ error: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
+      { status: 500, headers: { ...CORS, 'Content-Type': 'application/json' } }
     );
   }
 });
