@@ -237,14 +237,23 @@ Deno.serve(async (req) => {
     const totals = { imported: 0, matched: 0, duplicates: 0 };
     const ownerSummaries: Record<string, { imported: number; matched: number }> = {};
 
+    const errors: string[] = [];
+
     for (const acc of accounts ?? []) {
-      const result = await syncAccount(
-        apiKey,
-        acc.owner_id,
-        acc.id,
-        acc.pluggy_account_id,
-        acc.pluggy_sync_since,
-      );
+      let result = { imported: 0, matched: 0, duplicates: 0 };
+      try {
+        result = await syncAccount(
+          apiKey,
+          acc.owner_id,
+          acc.id,
+          acc.pluggy_account_id,
+          acc.pluggy_sync_since,
+        );
+      } catch (accErr: any) {
+        console.error(`[pluggy-sync] skipping account ${acc.id}: ${accErr.message}`);
+        errors.push(`${acc.name}: ${accErr.message}`);
+        continue;
+      }
 
       // Update last sync timestamp
       await supabase.from('accounts')
@@ -271,7 +280,7 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ ok: true, ...totals }),
+      JSON.stringify({ ok: true, ...totals, errors: errors.length ? errors : undefined }),
       { headers: { ...CORS, 'Content-Type': 'application/json' } }
     );
   } catch (err: any) {

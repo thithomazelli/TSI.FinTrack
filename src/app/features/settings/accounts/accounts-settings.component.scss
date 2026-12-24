@@ -19,7 +19,7 @@
   left: 50% !important;
   transform: translate(-50%, -50%) !important;
   z-index: 401;
-  width: min(520px, calc(100vw - 2rem));
+  width: min(680px, calc(100vw - 2rem));
   background: var(--color-surface);
   border-radius: var(--radius-lg);
   padding: 1.75rem;
@@ -29,7 +29,7 @@
   max-height: calc(100dvh - 2rem);
   overscroll-behavior: contain;
 
-  &--sm { width: min(380px, calc(100vw - 2rem)); }
+  &--sm { width: min(480px, calc(100vw - 2rem)); }
 
   @media (max-width: 480px) {
     width: calc(100vw - 1.5rem);
@@ -233,7 +233,7 @@
 
 /* ── Mapping modal ── */
 .modal--mapping {
-  width: min(640px, 95vw);
+  width: min(780px, 95vw);
 }
 
 .mapping-list {
@@ -293,8 +293,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2.5rem 2rem;
-  min-height: 220px;
+  padding: 3rem 2.5rem;
+  min-height: 280px;
+  width: min(520px, calc(100vw - 2rem));
   left: 50% !important;
   right: auto !important;
   transform: translate(-50%, -50%) !important;
