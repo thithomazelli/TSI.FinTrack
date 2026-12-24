@@ -12,10 +12,12 @@ import { ModalKeyDirective } from '../../../shared/directives/modal-key.directiv
 import { CurrencyMaskDirective } from '../../../shared/directives/currency-mask.directive';
 import { TranslatePipe } from '@ngx-translate/core';
 import { AccountService } from '../../../core/services/account.service';
+import { CreditCardService } from '../../../core/services/credit-card.service';
 import { DomainListService } from '../../../core/services/domain-list.service';
 import { LoggingService } from '../../../core/services/logging.service';
 import { ToastService } from '../../../shared/services/toast.service';
 import { Account, AccountKind } from '../../../core/models/interfaces/account.interface';
+import { CreditCard } from '../../../core/models/interfaces/credit-card.interface';
 import { DomainList } from '../../../core/models/interfaces/domain-list.interface';
 
 declare const PluggyConnect: (config: {
@@ -48,11 +50,13 @@ interface AccountMapping {
 })
 export class AccountsSettingsComponent implements OnInit {
   private readonly accountService = inject(AccountService);
+  private readonly creditCardService = inject(CreditCardService);
   private readonly domainListService = inject(DomainListService);
   private readonly logger = inject(LoggingService);
   private readonly toast = inject(ToastService);
 
   readonly accounts = signal<Account[]>([]);
+  readonly creditCards = signal<CreditCard[]>([]);
   readonly accountTypes = signal<DomainList[]>([]);
   readonly loading = signal(false);
   readonly saving = signal(false);
@@ -81,6 +85,7 @@ export class AccountsSettingsComponent implements OnInit {
 
   ngOnInit(): void {
     this.domainListService.getByCode('account_type').then(types => this.accountTypes.set(types)).catch((err: unknown) => this.logger.error('Failed to load account types', err));
+    this.creditCardService.getAll().then(cards => this.creditCards.set(cards)).catch((err: unknown) => this.logger.error('Failed to load credit cards', err));
     this.load();
   }
 
@@ -284,6 +289,10 @@ export class AccountsSettingsComponent implements OnInit {
     }
   }
 
+  isCreditCardPluggy(pa: PluggyAccount): boolean {
+    return pa.type === 'CREDIT' || pa.type === 'CREDIT_CARD';
+  }
+
   updateMapping(pluggyId: string, localAccountId: string): void {
     this.mappings.update(list =>
       list.map(m => m.pluggyAccount.id === pluggyId ? { ...m, localAccountId } : m)
@@ -297,17 +306,26 @@ export class AccountsSettingsComponent implements OnInit {
     this.savingMappings.set(true);
     try {
       for (const m of toSave) {
-        const updated = await this.accountService.linkPluggy(
-          m.localAccountId,
-          this.pendingItemId,
-          m.pluggyAccount.id,
-          this.pluggySyncSince,
-        );
-        this.accounts.update(list => list.map(a => a.id === m.localAccountId ? updated : a));
+        if (this.isCreditCardPluggy(m.pluggyAccount)) {
+          const updated = await this.creditCardService.linkPluggy(
+            m.localAccountId,
+            this.pendingItemId,
+            m.pluggyAccount.id,
+            this.pluggySyncSince,
+          );
+          this.creditCards.update(list => list.map(c => c.id === m.localAccountId ? updated : c));
+        } else {
+          const updated = await this.accountService.linkPluggy(
+            m.localAccountId,
+            this.pendingItemId,
+            m.pluggyAccount.id,
+            this.pluggySyncSince,
+          );
+          this.accounts.update(list => list.map(a => a.id === m.localAccountId ? updated : a));
+        }
       }
       this.showMappingModal.set(false);
       this.toast.success(`${toSave.length} conta(s) vinculada(s)! Sincronização iniciada.`);
-      // Trigger immediate sync
       void this.manualSync();
     } catch (err) {
       this.logger.error('Failed to save mappings', err);

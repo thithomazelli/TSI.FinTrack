@@ -211,9 +211,17 @@
                     [value]="m.localAccountId"
                     (change)="updateMapping(m.pluggyAccount.id, $any($event.target).value)">
               <option value="">Ignorar</option>
-              @for (acc of accounts(); track acc.id) {
-                @if (!acc.isArchived) {
-                  <option [value]="acc.id">{{ acc.name }}</option>
+              @if (isCreditCardPluggy(m.pluggyAccount)) {
+                @for (card of creditCards(); track card.id) {
+                  @if (!card.isArchived) {
+                    <option [value]="card.id">{{ card.name }}</option>
+                  }
+                }
+              } @else {
+                @for (acc of accounts(); track acc.id) {
+                  @if (!acc.isArchived) {
+                    <option [value]="acc.id">{{ acc.name }}</option>
+                  }
                 }
               }
             </select>

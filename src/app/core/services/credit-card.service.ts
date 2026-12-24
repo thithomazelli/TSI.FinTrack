@@ -32,7 +32,7 @@ export class CreditCardService {
     });
   }
 
-  async create(payload: Omit<CreditCard, 'id' | 'ownerId' | 'isArchived' | 'isActive' | 'createdAt' | 'updatedAt'>): Promise<CreditCard> {
+  async create(payload: Omit<CreditCard, 'id' | 'ownerId' | 'isArchived' | 'isActive' | 'createdAt' | 'updatedAt' | 'pluggyItemId' | 'pluggyAccountId' | 'pluggySyncSince' | 'pluggyLastSyncAt'>): Promise<CreditCard> {
     this.logger.info('Creating credit card', payload.name);
     return this.supabase.client
       .from(TABLE)
@@ -88,6 +88,20 @@ export class CreditCardService {
       });
   }
 
+  async linkPluggy(id: string, itemId: string, accountId: string, syncSince: string): Promise<CreditCard> {
+    return this.supabase.client
+      .from(TABLE)
+      .update({ pluggy_item_id: itemId, pluggy_account_id: accountId, pluggy_sync_since: syncSince, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('owner_id', this.ownerId)
+      .select()
+      .single()
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return this.toModel(data);
+      });
+  }
+
   async archive(id: string): Promise<void> {
     return this.supabase.client
       .from(TABLE)
@@ -119,6 +133,10 @@ export class CreditCardService {
       isActive: !(r.is_archived ?? false),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+      pluggyItemId: r.pluggy_item_id ?? null,
+      pluggyAccountId: r.pluggy_account_id ?? null,
+      pluggySyncSince: r.pluggy_sync_since ?? null,
+      pluggyLastSyncAt: r.pluggy_last_sync_at ?? null,
     };
   }
 }
