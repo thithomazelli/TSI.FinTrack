@@ -224,9 +224,9 @@ export class AccountsSettingsComponent implements OnInit {
       return;
     }
     try {
-      const fn = (window as any)['PluggyConnect'] ?? (typeof PluggyConnect !== 'undefined' ? PluggyConnect : null);
-      if (!fn) throw new Error('PluggyConnect not found in window after script load');
-      fn({
+      const PluggyConnectClass = (window as any)['PluggyConnect'];
+      if (!PluggyConnectClass) throw new Error('PluggyConnect not found in window after script load');
+      new PluggyConnectClass({
         connectToken: accessToken,
         onSuccess: ({ item }: any) => {
           this.showPluggyModal.set(false);
