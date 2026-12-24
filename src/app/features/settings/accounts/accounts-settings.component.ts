@@ -71,7 +71,7 @@ export class AccountsSettingsComponent implements OnInit {
   readonly mappings = signal<AccountMapping[]>([]);
   readonly savingMappings = signal(false);
   pendingItemId = '';
-  pluggySyncSince = new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString().split('T')[0];
+  pluggySyncSince = new Date().toISOString().split('T')[0];
 
   formName = '';
   formTypeId = '';
@@ -200,7 +200,7 @@ export class AccountsSettingsComponent implements OnInit {
 
   openPluggyConnect(account: Account): void {
     this.pluggyLinkTarget.set(account);
-    this.pluggySyncSince = new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString().split('T')[0];
+    this.pluggySyncSince = new Date().toISOString().split('T')[0];
     this.showPluggyModal.set(true);
   }
 
