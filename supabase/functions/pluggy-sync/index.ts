@@ -51,17 +51,27 @@ async function fetchTransactions(
   accountId: string,
   from: string,
 ): Promise<any[]> {
-  const url = `${PLUGGY_API}/transactions?accountId=${accountId}&from=${from}&pageSize=500`;
-  console.log(`[pluggy-sync] fetching: ${url}`);
-  const res = await fetch(url, { headers: { 'X-API-KEY': apiKey } });
-  if (!res.ok) {
-    const body = await res.text();
-    console.error(`[pluggy-sync] error ${res.status} for accountId=${accountId}: ${body}`);
-    throw new Error(`Pluggy transactions failed: ${res.status}`);
-  }
-  const data = await res.json();
-  console.log(`[pluggy-sync] accountId=${accountId} total=${data.total} results=${data.results?.length ?? 0}`);
-  return data.results ?? [];
+  const all: any[] = [];
+  let cursor: string | null = null;
+
+  do {
+    const params = new URLSearchParams({ accountId, from, pageSize: '500' });
+    if (cursor) params.set('cursor', cursor);
+    const url = `${PLUGGY_API}/v2/transactions?${params}`;
+    console.log(`[pluggy-sync] fetching: ${url}`);
+    const res = await fetch(url, { headers: { 'X-API-KEY': apiKey } });
+    if (!res.ok) {
+      const body = await res.text();
+      console.error(`[pluggy-sync] error ${res.status} for accountId=${accountId}: ${body}`);
+      throw new Error(`Pluggy transactions failed: ${res.status}`);
+    }
+    const data = await res.json();
+    console.log(`[pluggy-sync] accountId=${accountId} results=${data.results?.length ?? 0} nextCursor=${data.nextCursor ?? 'null'}`);
+    all.push(...(data.results ?? []));
+    cursor = data.nextCursor ?? null;
+  } while (cursor);
+
+  return all;
 }
 
 function normalize(s: string): string {
@@ -212,7 +222,7 @@ Deno.serve(async (req) => {
       const ACCT_ID = 'b545e58a-872f-423b-9d9e-4d0d49d097cd'; // Itaú checking
       const [itemRes, txRes] = await Promise.all([
         fetch(`${PLUGGY_API}/items/${ITEM_ID}`, { headers: { 'X-API-KEY': apiKey } }),
-        fetch(`${PLUGGY_API}/transactions?accountId=${ACCT_ID}&pageSize=5`, { headers: { 'X-API-KEY': apiKey } }),
+        fetch(`${PLUGGY_API}/v2/transactions?accountId=${ACCT_ID}&pageSize=5`, { headers: { 'X-API-KEY': apiKey } }),
       ]);
       return new Response(JSON.stringify({
         apiKey: apiKey.slice(0, 8) + '...',
