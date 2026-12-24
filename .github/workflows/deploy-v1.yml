@@ -27,7 +27,7 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Build
-        run: npx ng build --configuration production
+        run: npx ng build --configuration production --base-href /TSI.FinTrack/v1/
 
       - name: SPA fallback (deep-link refresh on GitHub Pages)
         run: cp dist/fintrack/browser/index.html dist/fintrack/browser/404.html
