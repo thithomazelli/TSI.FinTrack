@@ -238,3 +238,32 @@
     </div>
   </div>
 }
+
+@if (pluggySyncing() || syncResult()) {
+  <div class="modal-backdrop"></div>
+  <div class="modal modal--sm modal--sync">
+    @if (pluggySyncing()) {
+      <div class="sync-spinner-wrap">
+        <div class="sync-spinner"></div>
+        <p class="sync-title">Sincronizando com Open Finance…</p>
+        <p class="sync-subtitle">Atualizando dados com o banco. Aguarde, pode levar até 40 segundos.</p>
+      </div>
+    } @else if (syncResult(); as result) {
+      <div class="sync-result-wrap">
+        @if (result.ok) {
+          <div class="sync-icon sync-icon--ok">✓</div>
+          <p class="sync-title">Sincronização concluída!</p>
+          <p class="sync-subtitle">
+            {{ result.imported }} nova(s) transação(ões) importada(s).<br>
+            {{ result.matched }} aguardando confirmação de duplicata.
+          </p>
+        } @else {
+          <div class="sync-icon sync-icon--err">✕</div>
+          <p class="sync-title">Erro na sincronização</p>
+          <p class="sync-subtitle">{{ result.error }}</p>
+        }
+        <button class="btn btn-primary" (click)="closeSyncModal()">Fechar</button>
+      </div>
+    }
+  </div>
+}

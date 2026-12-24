@@ -68,6 +68,7 @@ export class AccountsSettingsComponent implements OnInit {
   // Pluggy connect state
   readonly pluggyConnecting = signal(false);
   readonly pluggySyncing = signal(false);
+  readonly syncResult = signal<{ ok: boolean; imported: number; matched: number; error?: string } | null>(null);
   readonly pluggyLinkTarget = signal<Account | null>(null);
   readonly showPluggyModal = signal(false);
   readonly showMappingModal = signal(false);
@@ -349,6 +350,7 @@ export class AccountsSettingsComponent implements OnInit {
 
   async manualSync(): Promise<void> {
     this.pluggySyncing.set(true);
+    this.syncResult.set(null);
     try {
       const session = await this.accountService['supabase'].client.auth.getSession();
       const token = session.data.session?.access_token;
@@ -357,14 +359,18 @@ export class AccountsSettingsComponent implements OnInit {
         { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}' }
       );
       const result = await res.json();
-      this.toast.success(`Sincronizado! ${result.imported ?? 0} novo(s), ${result.matched ?? 0} para confirmar.`);
+      this.syncResult.set({ ok: true, imported: result.imported ?? 0, matched: result.matched ?? 0 });
       this.load();
     } catch (err) {
       this.logger.error('Manual sync failed', err);
-      this.toast.error('Erro na sincronização.');
+      this.syncResult.set({ ok: false, imported: 0, matched: 0, error: 'Erro na sincronização. Tente novamente.' });
     } finally {
       this.pluggySyncing.set(false);
     }
+  }
+
+  closeSyncModal(): void {
+    this.syncResult.set(null);
   }
 
   private loadPluggyScript(): Promise<void> {
