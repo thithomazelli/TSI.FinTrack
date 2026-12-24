@@ -295,6 +295,9 @@
   justify-content: center;
   padding: 2.5rem 2rem;
   min-height: 220px;
+  left: 50% !important;
+  right: auto !important;
+  transform: translate(-50%, -50%) !important;
 }
 
 .sync-spinner-wrap,
