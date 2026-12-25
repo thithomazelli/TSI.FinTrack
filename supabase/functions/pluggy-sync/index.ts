@@ -101,35 +101,50 @@ function similarity(a: string, b: string): number {
   return matches / longer.length;
 }
 
+interface MatchResult {
+  kind: 'entry' | 'tx';
+  id: string;
+  installmentGroupId?: string | null;
+}
+
 async function findManualMatch(
   ownerId: string,
   amount: number,
   date: string,
   description: string,
-): Promise<{ kind: 'entry' | 'tx'; id: string } | null> {
+  installmentNumber?: number | null,
+): Promise<MatchResult | null> {
   const dateObj = new Date(date);
-  const from = new Date(dateObj); from.setDate(from.getDate() - 3);
-  const to   = new Date(dateObj); to.setDate(to.getDate() + 3);
-  const fmt  = (d: Date) => d.toISOString().split('T')[0];
+  // For installments, billing date can be far from purchase date — widen window to 45 days
+  const windowDays = installmentNumber ? 45 : 3;
+  const fromDate = new Date(dateObj); fromDate.setDate(fromDate.getDate() - windowDays);
+  const toDate   = new Date(dateObj); toDate.setDate(toDate.getDate() + windowDays);
+  const fmt = (d: Date) => d.toISOString().split('T')[0];
 
-  const [{ data: txs }, { data: entries }] = await Promise.all([
-    supabase.from('transactions')
-      .select('id, description, amount, date')
-      .eq('owner_id', ownerId)
-      .gte('date', fmt(from)).lte('date', fmt(to))
-      .eq('amount', amount),
-    supabase.from('entries')
-      .select('id, description, amount, date')
-      .eq('owner_id', ownerId)
-      .gte('date', fmt(from)).lte('date', fmt(to))
-      .eq('amount', amount),
-  ]);
+  // For installments, also try matching by installment_number within a group
+  const txQuery = supabase.from('transactions')
+    .select('id, description, amount, date, installment_number, installment_group_id')
+    .eq('owner_id', ownerId)
+    .eq('amount', amount);
+
+  // Wider date window for installments, narrow for regular transactions
+  const { data: txs } = await (installmentNumber
+    ? txQuery.eq('installment_number', installmentNumber)
+    : txQuery.gte('date', fmt(fromDate)).lte('date', fmt(toDate)));
+
+  const { data: entries } = await supabase.from('entries')
+    .select('id, description, amount, date')
+    .eq('owner_id', ownerId)
+    .gte('date', fmt(fromDate)).lte('date', fmt(toDate))
+    .eq('amount', amount);
 
   for (const t of txs ?? []) {
-    if (similarity(t.description, description) > 0.5) return { kind: 'tx', id: t.id };
+    if (similarity(t.description, description) > 0.5)
+      return { kind: 'tx', id: t.id, installmentGroupId: t.installment_group_id };
   }
   for (const e of entries ?? []) {
-    if (similarity(e.description, description) > 0.5) return { kind: 'entry', id: e.id };
+    if (similarity(e.description, description) > 0.5)
+      return { kind: 'entry', id: e.id };
   }
   return null;
 }
@@ -146,12 +161,35 @@ async function syncAccount(
 
   let imported = 0, matched = 0, duplicates = 0;
 
+  // Build a map of installment group pluggy_id -> already-seen pluggy group id
+  // so all installments of same purchase link to the same group
+  const installGroupMap = new Map<string, string>(); // pluggy_group_key -> local pluggy_group_id
+
   for (const raw of rawTxs) {
     const pluggyId    = raw.id as string;
     const description = (raw.description ?? raw.descriptionRaw ?? '') as string;
     const amount      = Math.abs(Number(raw.amount));
     const date        = (raw.date as string).split('T')[0];
     const type        = (raw.type as string)?.toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT';
+
+    // Extract installment info from Pluggy payload
+    const installNum   = raw.installments?.number    ?? raw.paymentData?.installments?.number    ?? null;
+    const installTotal = raw.installments?.total     ?? raw.paymentData?.installments?.total     ?? null;
+    // Pluggy groups installments under a shared identifier (description + total acts as key)
+    const installGroupKey = installNum && installTotal
+      ? `${normalize(description)}_${installTotal}_${amount}`
+      : null;
+
+    // Determine installment_group_pluggy_id — reuse if already seen this purchase
+    let installGroupPluggyId: string | null = null;
+    if (installGroupKey) {
+      if (installGroupMap.has(installGroupKey)) {
+        installGroupPluggyId = installGroupMap.get(installGroupKey)!;
+      } else {
+        installGroupPluggyId = crypto.randomUUID();
+        installGroupMap.set(installGroupKey, installGroupPluggyId);
+      }
+    }
 
     const { data: existing } = await supabase
       .from('pluggy_transactions')
@@ -161,34 +199,40 @@ async function syncAccount(
 
     if (existing) { duplicates++; continue; }
 
-    const match = await findManualMatch(ownerId, amount, date, description);
+    const match = await findManualMatch(ownerId, amount, date, description, installNum);
 
     if (match) {
       await supabase.from('pluggy_transactions').insert({
-        owner_id:         ownerId,
-        account_id:       tableToUpdate === 'accounts' ? localId : null,
-        credit_card_id:   tableToUpdate === 'credit_cards' ? localId : null,
-        pluggy_id:        pluggyId,
+        owner_id:                   ownerId,
+        account_id:                 tableToUpdate === 'accounts' ? localId : null,
+        credit_card_id:             tableToUpdate === 'credit_cards' ? localId : null,
+        pluggy_id:                  pluggyId,
         description,
         amount,
         date,
         type,
-        status:           'MATCHED',
-        matched_entry_id: match.kind === 'entry' ? match.id : null,
-        matched_tx_id:    match.kind === 'tx'    ? match.id : null,
+        status:                     'MATCHED',
+        matched_entry_id:           match.kind === 'entry' ? match.id : null,
+        matched_tx_id:              match.kind === 'tx'    ? match.id : null,
+        installment_number:         installNum,
+        installment_total:          installTotal,
+        installment_group_pluggy_id: installGroupPluggyId,
       });
       matched++;
     } else {
       await supabase.from('pluggy_transactions').insert({
-        owner_id:       ownerId,
-        account_id:     tableToUpdate === 'accounts' ? localId : null,
-        credit_card_id: tableToUpdate === 'credit_cards' ? localId : null,
-        pluggy_id:      pluggyId,
+        owner_id:                   ownerId,
+        account_id:                 tableToUpdate === 'accounts' ? localId : null,
+        credit_card_id:             tableToUpdate === 'credit_cards' ? localId : null,
+        pluggy_id:                  pluggyId,
         description,
         amount,
         date,
         type,
-        status: 'PENDING',
+        status:                     'PENDING',
+        installment_number:         installNum,
+        installment_total:          installTotal,
+        installment_group_pluggy_id: installGroupPluggyId,
       });
       imported++;
     }

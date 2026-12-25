@@ -23,10 +23,7 @@
     <!-- Tabs -->
     <div class="of-tabs">
       @for (tab of tabs; track tab.key) {
-        <button
-          class="of-tab"
-          [class.active]="activeTab() === tab.key"
-          (click)="setTab(tab.key)">
+        <button class="of-tab" [class.active]="activeTab() === tab.key" (click)="setTab(tab.key)">
           {{ tab.label }}
           @if (counts()[tab.key] > 0) {
             <span class="tab-count" [class.urgent]="tab.key === 'pending'">{{ counts()[tab.key] }}</span>
@@ -35,13 +32,12 @@
       }
     </div>
 
-    <!-- Search + bulk actions -->
+    <!-- Toolbar -->
     <div class="of-toolbar">
       <div class="search-box">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
         <input type="text" placeholder="Buscar por descrição ou conta…" [value]="search()" (input)="toggleSearch($any($event.target).value)">
       </div>
-
       @if (selectedCount > 0) {
         <div class="bulk-actions">
           <span class="bulk-label">{{ selectedCount }} selecionada(s)</span>
@@ -58,7 +54,7 @@
       <div class="of-spinner"></div>
       <p>Carregando transações…</p>
     </div>
-  } @else if (filtered().length === 0) {
+  } @else if (filtered().groups.length === 0 && filtered().standalone.length === 0) {
     <div class="of-empty">
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.3">
         <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
@@ -71,9 +67,7 @@
       <table class="of-table">
         <thead>
           <tr>
-            <th class="col-check">
-              <input type="checkbox" [checked]="allSelectedOnPage()" (change)="toggleSelectAll()">
-            </th>
+            <th class="col-check"><input type="checkbox" [checked]="allSelectedOnPage()" (change)="toggleSelectAll()"></th>
             <th class="col-date">Data</th>
             <th class="col-desc">Descrição</th>
             <th class="col-account">Conta / Cartão</th>
@@ -84,20 +78,119 @@
           </tr>
         </thead>
         <tbody>
-          @for (tx of filtered(); track tx.id) {
+
+          <!-- ── Installment groups ── -->
+          @for (group of filtered().groups; track group.groupId) {
+            <!-- Group header row -->
+            <tr class="of-row group-header" [class.selected]="isGroupSelected(group)">
+              <td class="col-check">
+                <input type="checkbox" [checked]="isGroupSelected(group)" (change)="selectGroup(group)">
+              </td>
+              <td class="col-date">
+                <span class="tx-date">—</span>
+              </td>
+              <td class="col-desc">
+                <div class="group-desc-cell">
+                  <button class="expand-btn" (click)="toggleGroupExpand(group)" [title]="group.expanded ? 'Recolher' : 'Expandir'">
+                    {{ group.expanded ? '▾' : '▸' }}
+                  </button>
+                  <span class="tx-desc" [title]="group.description">{{ group.description }}</span>
+                  <span class="installment-badge">
+                    {{ group.foundInstallments }}/{{ group.totalInstallments }}x
+                  </span>
+                </div>
+              </td>
+              <td class="col-account">
+                <span class="tx-account">{{ group.account_name ?? group.card_name ?? '—' }}</span>
+              </td>
+              <td class="col-type">
+                <span class="tx-type-badge" [class.credit]="group.type === 'CREDIT'" [class.debit]="group.type === 'DEBIT'">
+                  {{ group.type === 'CREDIT' ? '↑ Entrada' : '↓ Saída' }}
+                </span>
+              </td>
+              <td class="col-amount">
+                <div class="amount-stack">
+                  <span class="tx-amount" [class.credit]="group.type === 'CREDIT'" [class.debit]="group.type === 'DEBIT'">
+                    {{ (group.type === 'CREDIT' ? group.amountPerInstallment : -group.amountPerInstallment) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                  </span>
+                  <span class="amount-sub">× {{ group.totalInstallments }}</span>
+                </div>
+              </td>
+              <td class="col-status">
+                <span class="status-pill" [ngClass]="'status-' + group.status.toLowerCase()">
+                  @switch (group.status) {
+                    @case ('PENDING')   { ● Pendente }
+                    @case ('MATCHED')   { ⚠ Duplicata? }
+                    @case ('CONFIRMED') { ✓ Confirmada }
+                    @case ('IGNORED')   { — Ignorada }
+                    @case ('MIXED')     { ◑ Misto }
+                  }
+                </span>
+              </td>
+              <td class="col-actions">
+                @if (group.status !== 'CONFIRMED' && group.status !== 'IGNORED') {
+                  <button class="action-btn confirm" title="Confirmar grupo" (click)="confirmGroup(group)">✓</button>
+                  <button class="action-btn ignore"  title="Ignorar grupo"  (click)="ignoreGroup(group)">✕</button>
+                } @else {
+                  <button class="action-btn restore" title="Restaurar grupo" (click)="setStatus(group.ids, 'PENDING')">↩</button>
+                }
+              </td>
+            </tr>
+
+            <!-- Expanded installment detail rows -->
+            @if (group.expanded) {
+              @for (tx of group.items; track tx.id) {
+                <tr class="of-row installment-row" [class.selected]="selected().has(tx.id)" [class.loading]="actionLoading().has(tx.id)">
+                  <td class="col-check">
+                    <input type="checkbox" [checked]="selected().has(tx.id)" (change)="toggleSelect(tx.id)">
+                  </td>
+                  <td class="col-date"><span class="tx-date">{{ tx.date | date:'dd/MM/yy' }}</span></td>
+                  <td class="col-desc">
+                    <span class="tx-desc installment-label">
+                      Parcela {{ tx.installment_number }}/{{ tx.installment_total }}
+                    </span>
+                  </td>
+                  <td class="col-account"></td>
+                  <td class="col-type"></td>
+                  <td class="col-amount">
+                    <span class="tx-amount" [class.credit]="tx.type === 'CREDIT'" [class.debit]="tx.type === 'DEBIT'">
+                      {{ (tx.type === 'CREDIT' ? tx.amount : -tx.amount) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                    </span>
+                  </td>
+                  <td class="col-status">
+                    <span class="status-pill" [ngClass]="'status-' + tx.status.toLowerCase()">
+                      @switch (tx.status) {
+                        @case ('PENDING')   { ● Pendente }
+                        @case ('MATCHED')   { ⚠ Duplicata? }
+                        @case ('CONFIRMED') { ✓ Confirmada }
+                        @case ('IGNORED')   { — Ignorada }
+                      }
+                    </span>
+                  </td>
+                  <td class="col-actions">
+                    @if (actionLoading().has(tx.id)) {
+                      <span class="spin-icon small">⟳</span>
+                    } @else if (tx.status === 'PENDING' || tx.status === 'MATCHED') {
+                      <button class="action-btn confirm" (click)="confirmOne(tx.id)">✓</button>
+                      <button class="action-btn ignore"  (click)="ignoreOne(tx.id)">✕</button>
+                    } @else {
+                      <button class="action-btn restore" (click)="restoreOne(tx.id)">↩</button>
+                    }
+                  </td>
+                </tr>
+              }
+            }
+          }
+
+          <!-- ── Standalone transactions ── -->
+          @for (tx of filtered().standalone; track tx.id) {
             <tr class="of-row" [class.selected]="selected().has(tx.id)" [class.loading]="actionLoading().has(tx.id)">
               <td class="col-check">
                 <input type="checkbox" [checked]="selected().has(tx.id)" (change)="toggleSelect(tx.id)">
               </td>
-              <td class="col-date">
-                <span class="tx-date">{{ tx.date | date:'dd/MM/yy' }}</span>
-              </td>
-              <td class="col-desc">
-                <span class="tx-desc" [title]="tx.description">{{ tx.description }}</span>
-              </td>
-              <td class="col-account">
-                <span class="tx-account">{{ tx.account_name ?? tx.card_name ?? '—' }}</span>
-              </td>
+              <td class="col-date"><span class="tx-date">{{ tx.date | date:'dd/MM/yy' }}</span></td>
+              <td class="col-desc"><span class="tx-desc" [title]="tx.description">{{ tx.description }}</span></td>
+              <td class="col-account"><span class="tx-account">{{ tx.account_name ?? tx.card_name ?? '—' }}</span></td>
               <td class="col-type">
                 <span class="tx-type-badge" [class.credit]="tx.type === 'CREDIT'" [class.debit]="tx.type === 'DEBIT'">
                   {{ tx.type === 'CREDIT' ? '↑ Entrada' : '↓ Saída' }}

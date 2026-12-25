@@ -24,9 +24,27 @@ export interface PluggyTx {
   credit_card_id: string | null;
   matched_entry_id: string | null;
   matched_tx_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
+  installment_group_pluggy_id: string | null;
   // joined
   account_name?: string;
   card_name?: string;
+}
+
+export interface InstallmentGroup {
+  groupId: string;
+  description: string;
+  amountPerInstallment: number;
+  totalInstallments: number;
+  foundInstallments: number;
+  status: 'PENDING' | 'MATCHED' | 'CONFIRMED' | 'IGNORED' | 'MIXED';
+  type: 'DEBIT' | 'CREDIT';
+  account_name?: string;
+  card_name?: string;
+  ids: string[];        // pluggy_transactions ids
+  expanded: boolean;
+  items: PluggyTx[];
 }
 
 type TabKey = 'pending' | 'matched' | 'confirmed' | 'ignored' | 'all';
@@ -70,24 +88,82 @@ export class OpenFinanceComponent implements OnInit {
     };
   });
 
+  // Rows = installment groups collapsed + standalone transactions
+  readonly rows = computed(() => {
+    const tab = this.activeTab();
+    const q   = this.search().toLowerCase();
+    const txs = this.allTxs();
+
+    // Separate installments from standalone
+    const groups = new Map<string, PluggyTx[]>();
+    const standalone: PluggyTx[] = [];
+
+    for (const t of txs) {
+      if (t.installment_group_pluggy_id && t.installment_total && t.installment_total > 1) {
+        const g = groups.get(t.installment_group_pluggy_id) ?? [];
+        g.push(t);
+        groups.set(t.installment_group_pluggy_id, g);
+      } else {
+        standalone.push(t);
+      }
+    }
+
+    // Build InstallmentGroup objects
+    const groupRows: InstallmentGroup[] = [];
+    for (const [groupId, items] of groups) {
+      const first = items[0];
+      const statuses = new Set(items.map(i => i.status));
+      const status = statuses.size === 1 ? [...statuses][0] : 'MIXED';
+      groupRows.push({
+        groupId,
+        description: first.description,
+        amountPerInstallment: first.amount,
+        totalInstallments: first.installment_total!,
+        foundInstallments: items.length,
+        status: status as any,
+        type: first.type,
+        account_name: first.account_name,
+        card_name: first.card_name,
+        ids: items.map(i => i.id),
+        expanded: false,
+        items: items.sort((a, b) => (a.installment_number ?? 0) - (b.installment_number ?? 0)),
+      });
+    }
+
+    return { groupRows, standalone };
+  });
+
   readonly filtered = computed(() => {
     const tab = this.activeTab();
     const q   = this.search().toLowerCase();
-    return this.allTxs().filter(t => {
-      const tabMatch = tab === 'all' || t.status.toLowerCase() === tab;
-      const searchMatch = !q ||
-        t.description.toLowerCase().includes(q) ||
-        (t.account_name ?? '').toLowerCase().includes(q) ||
-        (t.card_name ?? '').toLowerCase().includes(q);
-      return tabMatch && searchMatch;
-    });
+    const { groupRows, standalone } = this.rows();
+
+    const matchesTab = (status: string) =>
+      tab === 'all' || status.toLowerCase() === tab || (tab === 'pending' && status === 'MIXED');
+    const matchesSearch = (desc: string, acct: string) =>
+      !q || desc.toLowerCase().includes(q) || acct.toLowerCase().includes(q);
+
+    return {
+      groups: groupRows.filter(g =>
+        matchesTab(g.status) &&
+        matchesSearch(g.description, g.account_name ?? g.card_name ?? '')
+      ),
+      standalone: standalone.filter(t =>
+        matchesTab(t.status) &&
+        matchesSearch(t.description, t.account_name ?? t.card_name ?? '')
+      ),
+    };
   });
 
   readonly allSelectedOnPage = computed(() => {
-    const f = this.filtered();
-    if (!f.length) return false;
+    const { groups, standalone } = this.filtered();
+    const allIds = [
+      ...groups.flatMap(g => g.ids),
+      ...standalone.map(t => t.id),
+    ];
+    if (!allIds.length) return false;
     const sel = this.selected();
-    return f.every(t => sel.has(t.id));
+    return allIds.every(id => sel.has(id));
   });
 
   async ngOnInit() {
@@ -157,13 +233,41 @@ export class OpenFinanceComponent implements OnInit {
   }
 
   toggleSelectAll() {
-    const f = this.filtered();
     if (this.allSelectedOnPage()) {
       this.selected.set(new Set());
     } else {
-      this.selected.set(new Set(f.map(t => t.id)));
+      const { groups, standalone } = this.filtered();
+      const ids = [
+        ...groups.flatMap(g => g.ids),
+        ...standalone.map(t => t.id),
+      ];
+      this.selected.set(new Set(ids));
     }
   }
+
+  toggleGroupExpand(group: InstallmentGroup) {
+    group.expanded = !group.expanded;
+    // trigger re-render via signal mutation
+    this.allTxs.update(list => [...list]);
+  }
+
+  selectGroup(group: InstallmentGroup) {
+    const s = new Set(this.selected());
+    const allSelected = group.ids.every(id => s.has(id));
+    if (allSelected) {
+      group.ids.forEach(id => s.delete(id));
+    } else {
+      group.ids.forEach(id => s.add(id));
+    }
+    this.selected.set(s);
+  }
+
+  isGroupSelected(group: InstallmentGroup) {
+    return group.ids.every(id => this.selected().has(id));
+  }
+
+  async confirmGroup(group: InstallmentGroup) { await this.setStatus(group.ids, 'CONFIRMED'); }
+  async ignoreGroup(group: InstallmentGroup)  { await this.setStatus(group.ids, 'IGNORED'); }
 
   async setStatus(ids: string[], status: 'CONFIRMED' | 'IGNORED' | 'PENDING') {
     const loading = new Set(this.actionLoading());
