@@ -55,7 +55,7 @@ async function fetchTransactions(
   let cursor: string | null = null;
 
   do {
-    const params = new URLSearchParams({ accountId, startDate: from });
+    const params = new URLSearchParams({ accountId });
     if (cursor) params.set('cursor', cursor);
     const url = `${PLUGGY_API}/v2/transactions?${params}`;
     console.log(`[pluggy-sync] fetching: ${url}`);
