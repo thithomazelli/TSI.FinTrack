@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { CurrencyPipe, DatePipe, DecimalPipe, NgClass } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe, NgClass, SlicePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from '../../core/services/supabase.service';
@@ -20,6 +20,15 @@ export interface FinTrackMatch {
   date: string;
   dateDiff: number;    // days from pluggy tx date
   amountDiff: number;  // percentage difference
+  score: number;       // 0-1 overall match score
+}
+
+interface LocalRecord {
+  id: string;
+  kind: 'tx' | 'entry';
+  description: string;
+  amount: number;
+  date: string;
 }
 
 export interface PluggyTx {
@@ -64,7 +73,7 @@ type TabKey = 'pending' | 'matched' | 'confirmed' | 'ignored' | 'all';
   templateUrl: './open-finance.component.html',
   styleUrls: ['./open-finance.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, NgClass, FormsModule],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, NgClass, SlicePipe, FormsModule],
 })
 export class OpenFinanceComponent implements OnInit {
   private readonly supa  = inject(SupabaseService);
@@ -78,6 +87,11 @@ export class OpenFinanceComponent implements OnInit {
   readonly allTxs    = signal<PluggyTx[]>([]);
   readonly selected  = signal<Set<string>>(new Set());
   readonly actionLoading = signal<Set<string>>(new Set());
+
+  // Local FinTrack records cache for suggestion scoring
+  private localRecords: LocalRecord[] = [];
+  // Map pluggy tx id → top suggestions (computed after load)
+  readonly suggestions = signal<Map<string, FinTrackMatch[]>>(new Map());
 
   // Link modal state
   readonly linkTarget   = signal<PluggyTx | null>(null);
@@ -205,19 +219,98 @@ export class OpenFinanceComponent implements OnInit {
         .select('*')
         .order('date', { ascending: false });
 
-      const { data: accts } = await this.db.from('accounts').select('id, name');
-      const { data: cards } = await this.db.from('credit_cards').select('id, name');
+      const [
+        { data: accts },
+        { data: cards },
+        { data: localTxs },
+        { data: localEntries },
+      ] = await Promise.all([
+        this.db.from('accounts').select('id, name'),
+        this.db.from('credit_cards').select('id, name'),
+        this.db.from('transactions').select('id, description, amount, date').order('date', { ascending: false }).limit(500),
+        this.db.from('entries').select('id, description, amount, date').order('date', { ascending: false }).limit(500),
+      ]);
+
       const acctMap = Object.fromEntries((accts ?? []).map(a => [a.id, a.name]));
       const cardMap = Object.fromEntries((cards ?? []).map(c => [c.id, c.name]));
 
-      this.allTxs.set((txData ?? []).map((t: any) => ({
+      this.localRecords = [
+        ...(localTxs    ?? []).map((t: any) => ({ ...t, kind: 'tx'    as const })),
+        ...(localEntries ?? []).map((e: any) => ({ ...e, kind: 'entry' as const })),
+      ];
+
+      const mapped = (txData ?? []).map((t: any) => ({
         ...t,
-        account_name: t.account_id ? acctMap[t.account_id] : undefined,
+        account_name: t.account_id    ? acctMap[t.account_id]    : undefined,
         card_name:    t.credit_card_id ? cardMap[t.credit_card_id] : undefined,
-      })));
+      }));
+      this.allTxs.set(mapped);
+
+      // Compute suggestions for all PENDING/MATCHED rows
+      this.computeSuggestions(mapped);
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private normalize(s: string): string {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim();
+  }
+
+  private textScore(a: string, b: string): number {
+    const na = this.normalize(a), nb = this.normalize(b);
+    if (!na || !nb) return 0;
+    if (na === nb) return 1;
+    if (na.includes(nb) || nb.includes(na)) return 0.85;
+    // word overlap
+    const wa = new Set(na.split(' ').filter(w => w.length > 2));
+    const wb = nb.split(' ').filter(w => w.length > 2);
+    if (!wa.size || !wb.length) return 0;
+    const hits = wb.filter(w => wa.has(w)).length;
+    return hits / Math.max(wa.size, wb.length);
+  }
+
+  private scoreMatch(pluggy: PluggyTx, rec: LocalRecord): number {
+    const pDate = new Date(pluggy.date).getTime();
+    const rDate = new Date(rec.date).getTime();
+    const daysDiff = Math.abs(pDate - rDate) / 86400000;
+    if (daysDiff > 10) return 0; // too far away
+
+    const amtDiffPct = Math.abs(pluggy.amount - rec.amount) / pluggy.amount;
+    if (amtDiffPct > 0.35) return 0; // more than 35% off
+
+    const dateScore = Math.max(0, 1 - daysDiff / 10);       // 0–1
+    const amtScore  = Math.max(0, 1 - amtDiffPct / 0.35);   // 0–1
+    const txtScore  = this.textScore(pluggy.description, rec.description);
+
+    return dateScore * 0.25 + amtScore * 0.40 + txtScore * 0.35;
+  }
+
+  private computeSuggestions(txs: PluggyTx[]) {
+    const map = new Map<string, FinTrackMatch[]>();
+    for (const tx of txs) {
+      if (tx.status !== 'PENDING' && tx.status !== 'MATCHED') continue;
+      const scored: (FinTrackMatch & { score: number })[] = [];
+      for (const rec of this.localRecords) {
+        const s = this.scoreMatch(tx, rec);
+        if (s > 0.25) {
+          const pDate = new Date(tx.date).getTime();
+          const rDate = new Date(rec.date).getTime();
+          scored.push({
+            id: rec.id, kind: rec.kind,
+            description: rec.description,
+            amount: rec.amount,
+            date: rec.date,
+            dateDiff: Math.abs(pDate - rDate) / 86400000,
+            amountDiff: Math.abs(tx.amount - rec.amount) / tx.amount * 100,
+            score: s,
+          });
+        }
+      }
+      scored.sort((a, b) => b.score - a.score);
+      if (scored.length) map.set(tx.id, scored.slice(0, 3));
+    }
+    this.suggestions.set(map);
   }
 
   async sync() {
@@ -232,7 +325,7 @@ export class OpenFinanceComponent implements OnInit {
       const result  = await res.json();
       if (!res.ok) throw new Error(result.error ?? `HTTP ${res.status}`);
       const { imported = 0, matched = 0, errors } = result;
-      if (imported || matched) {
+      if (imported || matched || errors?.length) {
         this.toast.success(`Sync: ${imported} nova(s), ${matched} duplicata(s)`);
         await this.load();
       } else {
@@ -357,12 +450,14 @@ export class OpenFinanceComponent implements OnInit {
           description: t.description, amount: t.amount, date: t.date,
           dateDiff: Math.abs((new Date(t.date).getTime() - txDate.getTime()) / 86400000),
           amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
+          score: 0,
         })),
         ...(entries ?? []).map((e: any) => ({
           id: e.id, kind: 'entry' as const,
           description: e.description, amount: e.amount, date: e.date,
           dateDiff: Math.abs((new Date(e.date).getTime() - txDate.getTime()) / 86400000),
           amountDiff: Math.abs(e.amount - tx.amount) / tx.amount * 100,
+          score: 0,
         })),
       ];
 
