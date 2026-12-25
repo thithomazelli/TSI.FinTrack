@@ -69,15 +69,17 @@ async function fetchTransactions(
     const results: any[] = data.results ?? [];
     console.log(`[pluggy-sync] accountId=${accountId} results=${results.length} nextCursor=${data.nextCursor ?? 'null'}`);
 
-    // Results are newest-first; collect only those on/after syncSince
+    // Keep only [sinceDate, today] — excludes future installments (parcelas)
     const sinceDate = from.split('T')[0];
+    const todayDate = new Date().toISOString().split('T')[0];
     for (const r of results) {
       const txDate = (r.date as string)?.split('T')[0];
-      if (txDate >= sinceDate) all.push(r);
+      if (txDate >= sinceDate && txDate <= todayDate) all.push(r);
     }
 
-    // Stop paging when the last result on this page is older than our cutoff
-    const lastDate = results[results.length - 1]?.date?.split('T')[0];
+    // Stop paging when page's oldest real (non-future) tx is before sinceDate
+    const realResults = results.filter(r => (r.date as string)?.split('T')[0] <= todayDate);
+    const lastDate = realResults[realResults.length - 1]?.date?.split('T')[0];
     if (!lastDate || lastDate < sinceDate) break;
 
     cursor = data.nextCursor ?? null;

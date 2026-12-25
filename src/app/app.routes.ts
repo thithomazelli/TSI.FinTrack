@@ -61,6 +61,11 @@ export const routes: Routes = [
           import('./features/reports/reports.component').then(m => m.ReportsComponent),
       },
       {
+        path: 'open-finance',
+        loadComponent: () =>
+          import('./features/open-finance/open-finance.component').then(m => m.OpenFinanceComponent),
+      },
+      {
         path: 'import',
         loadComponent: () =>
           import('./features/import/import.component').then(m => m.ImportComponent),
