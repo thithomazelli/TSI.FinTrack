@@ -80,9 +80,21 @@ export class OpenFinanceComponent implements OnInit {
   readonly actionLoading = signal<Set<string>>(new Set());
 
   // Link modal state
-  readonly linkTarget   = signal<PluggyTx | null>(null);  // which pluggy tx to link
+  readonly linkTarget   = signal<PluggyTx | null>(null);
   readonly linkResults  = signal<FinTrackMatch[]>([]);
   readonly linkLoading  = signal(false);
+
+  // Create modal state
+  readonly createTarget   = signal<PluggyTx | null>(null);
+  readonly createLoading  = signal(false);
+  // For account credit → user picks entry type
+  readonly entryTypes = [
+    { id: '7522ac4d-8202-4178-8db5-a14791362375', label: 'Salário' },
+    { id: '453e11f8-260e-4212-aac0-cf72949ce09d', label: 'Reembolso' },
+    { id: '6b2ca237-b9bb-4658-ba28-fff1da0ead6e', label: 'Transferência' },
+    { id: 'd294abe3-7697-4692-b50d-2ba321f907cb', label: 'Outro' },
+  ];
+  readonly selectedEntryTypeId = signal<string>(this.entryTypes[0].id);
 
   readonly tabs: { key: TabKey; label: string }[] = [
     { key: 'pending',   label: 'Pendentes' },
@@ -390,6 +402,98 @@ export class OpenFinanceComponent implements OnInit {
     } catch {
       this.toast.error('Erro ao vincular');
     }
+  }
+
+  openCreateModal(tx: PluggyTx) {
+    this.createTarget.set(tx);
+    // For account credit, reset type selector to first option
+    this.selectedEntryTypeId.set(this.entryTypes[0].id);
+  }
+
+  closeCreateModal() { this.createTarget.set(null); }
+
+  needsEntryTypeSelect(tx: PluggyTx): boolean {
+    return !!tx.account_id && tx.type === 'CREDIT';
+  }
+
+  async createLancamento(tx: PluggyTx, entryTypeId?: string) {
+    this.createLoading.set(true);
+    try {
+      const ownerId = (await this.db.auth.getUser()).data.user?.id;
+      if (!ownerId) throw new Error('Usuário não autenticado');
+
+      if (tx.credit_card_id) {
+        await this.createTransaction(tx, ownerId);
+      } else {
+        await this.createEntry(tx, ownerId, entryTypeId ?? null);
+      }
+
+      // Mark as CONFIRMED in pluggy_transactions
+      await this.db.from('pluggy_transactions')
+        .update({ status: 'CONFIRMED' })
+        .eq('id', tx.id);
+
+      this.allTxs.update(list =>
+        list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
+      );
+      this.toast.success('Lançamento criado!');
+      this.closeCreateModal();
+    } catch (e: any) {
+      this.toast.error(e.message ?? 'Erro ao criar lançamento');
+    } finally {
+      this.createLoading.set(false);
+    }
+  }
+
+  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null) {
+    const { error } = await this.db.from('entries').insert({
+      owner_id:    ownerId,
+      description: tx.description,
+      amount:      tx.amount,
+      date:        tx.date,
+      account_id:  tx.account_id,
+      type_id:     typeId,
+      labels:      [],
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  private async createTransaction(tx: PluggyTx, ownerId: string) {
+    // Find or create credit_card_bill for this card + month
+    const d = new Date(tx.date);
+    const year = d.getFullYear(), month = d.getMonth() + 1;
+
+    const { data: bill, error: billErr } = await this.db
+      .from('credit_card_bills')
+      .select('id')
+      .eq('credit_card_id', tx.credit_card_id)
+      .eq('year', year)
+      .eq('month', month)
+      .maybeSingle();
+    if (billErr) throw new Error(billErr.message);
+
+    let billId = bill?.id;
+    if (!billId) {
+      const { data: newBill, error: createErr } = await this.db
+        .from('credit_card_bills')
+        .insert({ owner_id: ownerId, credit_card_id: tx.credit_card_id, year, month, status: 'OPEN', total_amount: 0 })
+        .select('id')
+        .single();
+      if (createErr) throw new Error(createErr.message);
+      billId = newBill.id;
+    }
+
+    const { error } = await this.db.from('transactions').insert({
+      owner_id:           ownerId,
+      description:        tx.description,
+      amount:             tx.amount,
+      date:               tx.date,
+      credit_card_id:     tx.credit_card_id,
+      credit_card_bill_id: billId,
+      status:             'REALIZED',
+      labels:             [],
+    });
+    if (error) throw new Error(error.message);
   }
 
   trackById(_: number, t: PluggyTx) { return t.id; }

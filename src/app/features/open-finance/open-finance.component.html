@@ -216,8 +216,9 @@
                   <span class="spin-icon small">⟳</span>
                 } @else if (tx.status === 'PENDING' || tx.status === 'MATCHED') {
                   <button class="action-btn link"    title="Vincular a existente" (click)="openLinkModal(tx)">⇄</button>
-                  <button class="action-btn confirm" title="Confirmar" (click)="confirmOne(tx.id)">✓</button>
-                  <button class="action-btn ignore"  title="Ignorar"  (click)="ignoreOne(tx.id)">✕</button>
+                  <button class="action-btn create"  title="Criar lançamento"    (click)="openCreateModal(tx)">+</button>
+                  <button class="action-btn confirm" title="Confirmar (sem criar)" (click)="confirmOne(tx.id)">✓</button>
+                  <button class="action-btn ignore"  title="Ignorar"             (click)="ignoreOne(tx.id)">✕</button>
                 } @else {
                   <button class="action-btn restore" title="Restaurar" (click)="restoreOne(tx.id)">↩</button>
                 }
@@ -226,6 +227,73 @@
           }
         </tbody>
       </table>
+    </div>
+  }
+
+  <!-- ── Create modal ── -->
+  @if (createTarget()) {
+    <div class="link-overlay" (click)="closeCreateModal()">
+      <div class="link-modal create-modal" (click)="$event.stopPropagation()">
+        <div class="link-modal-header">
+          <div class="link-modal-title">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Criar lançamento
+          </div>
+          <button class="link-close" (click)="closeCreateModal()">✕</button>
+        </div>
+
+        <div class="link-source">
+          <span class="link-source-label">Transação importada (Pluggy)</span>
+          <div class="link-source-row">
+            <span class="tx-date">{{ createTarget()!.date | date:'dd/MM/yy' }}</span>
+            <span class="link-source-desc">{{ createTarget()!.description }}</span>
+            <span class="tx-amount" [class.debit]="createTarget()!.type === 'DEBIT'" [class.credit]="createTarget()!.type === 'CREDIT'">
+              {{ (createTarget()!.type === 'CREDIT' ? createTarget()!.amount : -createTarget()!.amount) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+            </span>
+          </div>
+        </div>
+
+        <div class="create-body">
+          <!-- Destination info -->
+          <div class="create-dest">
+            @if (createTarget()!.credit_card_id) {
+              <div class="create-dest-info">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+                Será criado em <strong>Transações do cartão</strong> ({{ createTarget()!.card_name }})
+                <span class="create-dest-hint">Fatura de {{ createTarget()!.date | date:'MM/yyyy' }} será encontrada ou criada automaticamente.</span>
+              </div>
+            } @else if (createTarget()!.type === 'DEBIT') {
+              <div class="create-dest-info">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                Será criado como <strong>gasto em conta</strong> ({{ createTarget()!.account_name }})
+              </div>
+            } @else {
+              <!-- Account credit — pick entry type -->
+              <div class="create-dest-info">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+                Entrada em conta ({{ createTarget()!.account_name }}) — qual o tipo?
+              </div>
+              <div class="create-type-grid">
+                @for (et of entryTypes; track et.id) {
+                  <label class="create-type-opt" [class.selected]="selectedEntryTypeId() === et.id">
+                    <input type="radio" name="entryType" [value]="et.id"
+                      [checked]="selectedEntryTypeId() === et.id"
+                      (change)="selectedEntryTypeId.set(et.id)">
+                    {{ et.label }}
+                  </label>
+                }
+              </div>
+            }
+          </div>
+
+          <div class="create-actions">
+            <button class="btn btn-ghost btn-sm" (click)="closeCreateModal()" [disabled]="createLoading()">Cancelar</button>
+            <button class="btn btn-primary btn-sm" (click)="createLancamento(createTarget()!, selectedEntryTypeId())" [disabled]="createLoading()">
+              @if (createLoading()) { <span class="spin-icon">⟳</span> Criando… } @else { Criar lançamento }
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   }
 
