@@ -66,8 +66,20 @@ async function fetchTransactions(
       throw new Error(`Pluggy transactions failed: ${res.status}`);
     }
     const data = await res.json();
-    console.log(`[pluggy-sync] accountId=${accountId} results=${data.results?.length ?? 0} nextCursor=${data.nextCursor ?? 'null'}`);
-    all.push(...(data.results ?? []));
+    const results: any[] = data.results ?? [];
+    console.log(`[pluggy-sync] accountId=${accountId} results=${results.length} nextCursor=${data.nextCursor ?? 'null'}`);
+
+    // Results are newest-first; collect only those on/after syncSince
+    const sinceDate = from.split('T')[0];
+    for (const r of results) {
+      const txDate = (r.date as string)?.split('T')[0];
+      if (txDate >= sinceDate) all.push(r);
+    }
+
+    // Stop paging when the last result on this page is older than our cutoff
+    const lastDate = results[results.length - 1]?.date?.split('T')[0];
+    if (!lastDate || lastDate < sinceDate) break;
+
     cursor = data.nextCursor ?? null;
   } while (cursor);
 
