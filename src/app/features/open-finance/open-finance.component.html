@@ -215,6 +215,7 @@
                 @if (actionLoading().has(tx.id)) {
                   <span class="spin-icon small">⟳</span>
                 } @else if (tx.status === 'PENDING' || tx.status === 'MATCHED') {
+                  <button class="action-btn link"    title="Vincular a existente" (click)="openLinkModal(tx)">⇄</button>
                   <button class="action-btn confirm" title="Confirmar" (click)="confirmOne(tx.id)">✓</button>
                   <button class="action-btn ignore"  title="Ignorar"  (click)="ignoreOne(tx.id)">✕</button>
                 } @else {
@@ -225,6 +226,81 @@
           }
         </tbody>
       </table>
+    </div>
+  }
+
+  <!-- ── Link modal ── -->
+  @if (linkTarget()) {
+    <div class="link-overlay" (click)="closeLinkModal()">
+      <div class="link-modal" (click)="$event.stopPropagation()">
+        <div class="link-modal-header">
+          <div class="link-modal-title">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+            Vincular a lançamento existente
+          </div>
+          <button class="link-close" (click)="closeLinkModal()">✕</button>
+        </div>
+
+        <div class="link-source">
+          <span class="link-source-label">Importada (Pluggy)</span>
+          <div class="link-source-row">
+            <span class="tx-date">{{ linkTarget()!.date | date:'dd/MM/yy' }}</span>
+            <span class="link-source-desc">{{ linkTarget()!.description }}</span>
+            <span class="tx-amount debit">
+              {{ (linkTarget()!.type === 'CREDIT' ? linkTarget()!.amount : -linkTarget()!.amount) | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+            </span>
+          </div>
+        </div>
+
+        <div class="link-results-wrap">
+          @if (linkLoading()) {
+            <div class="link-loading">
+              <div class="of-spinner small"></div>
+              <span>Buscando lançamentos próximos…</span>
+            </div>
+          } @else if (linkResults().length === 0) {
+            <div class="link-empty">
+              <p>Nenhum lançamento encontrado num raio de 7 dias e ±30% do valor.</p>
+              <small>Ajuste a data ou o valor manualmente antes de vincular.</small>
+            </div>
+          } @else {
+            <table class="link-table">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th>Origem</th>
+                  <th class="right">Valor</th>
+                  <th class="right">Δ valor</th>
+                  <th class="right">Δ dias</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of linkResults(); track m.id) {
+                  <tr class="link-row" [class.exact]="m.amountDiff < 1">
+                    <td>{{ m.date | date:'dd/MM/yy' }}</td>
+                    <td class="link-desc">{{ m.description }}</td>
+                    <td>
+                      <span class="link-kind" [class.tx]="m.kind === 'tx'" [class.entry]="m.kind === 'entry'">
+                        {{ m.kind === 'tx' ? 'Transação' : 'Lançamento' }}
+                      </span>
+                    </td>
+                    <td class="right amount-col">{{ m.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                    <td class="right diff-col" [class.diff-ok]="m.amountDiff < 5">
+                      {{ m.amountDiff < 0.1 ? '—' : (m.amountDiff | number:'1.1-1') + '%' }}
+                    </td>
+                    <td class="right diff-col" [class.diff-ok]="m.dateDiff <= 1">{{ m.dateDiff | number:'1.0-0' }}d</td>
+                    <td>
+                      <button class="btn btn-primary btn-xs" (click)="confirmLink(m)">Vincular</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+      </div>
     </div>
   }
 </div>

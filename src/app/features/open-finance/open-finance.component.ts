@@ -6,11 +6,21 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { CurrencyPipe, DatePipe, NgClass } from '@angular/common';
+import { CurrencyPipe, DatePipe, DecimalPipe, NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { ToastService } from '../../shared/services/toast.service';
+
+export interface FinTrackMatch {
+  id: string;
+  kind: 'tx' | 'entry';
+  description: string;
+  amount: number;
+  date: string;
+  dateDiff: number;    // days from pluggy tx date
+  amountDiff: number;  // percentage difference
+}
 
 export interface PluggyTx {
   id: string;
@@ -54,7 +64,7 @@ type TabKey = 'pending' | 'matched' | 'confirmed' | 'ignored' | 'all';
   templateUrl: './open-finance.component.html',
   styleUrls: ['./open-finance.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyPipe, DatePipe, NgClass, FormsModule],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, NgClass, FormsModule],
 })
 export class OpenFinanceComponent implements OnInit {
   private readonly supa  = inject(SupabaseService);
@@ -68,6 +78,11 @@ export class OpenFinanceComponent implements OnInit {
   readonly allTxs    = signal<PluggyTx[]>([]);
   readonly selected  = signal<Set<string>>(new Set());
   readonly actionLoading = signal<Set<string>>(new Set());
+
+  // Link modal state
+  readonly linkTarget   = signal<PluggyTx | null>(null);  // which pluggy tx to link
+  readonly linkResults  = signal<FinTrackMatch[]>([]);
+  readonly linkLoading  = signal(false);
 
   readonly tabs: { key: TabKey; label: string }[] = [
     { key: 'pending',   label: 'Pendentes' },
@@ -293,6 +308,89 @@ export class OpenFinanceComponent implements OnInit {
   async confirmOne(id: string) { await this.setStatus([id], 'CONFIRMED'); }
   async ignoreOne(id: string)  { await this.setStatus([id], 'IGNORED'); }
   async restoreOne(id: string) { await this.setStatus([id], 'PENDING'); }
+
+  async openLinkModal(tx: PluggyTx) {
+    this.linkTarget.set(tx);
+    this.linkResults.set([]);
+    this.linkLoading.set(true);
+
+    try {
+      const txDate = new Date(tx.date);
+      const from = new Date(txDate); from.setDate(from.getDate() - 7);
+      const to   = new Date(txDate); to.setDate(to.getDate() + 7);
+      const fmt  = (d: Date) => d.toISOString().split('T')[0];
+
+      // Search with wider amount tolerance: ±30%
+      const minAmt = tx.amount * 0.7;
+      const maxAmt = tx.amount * 1.3;
+
+      const [{ data: txs }, { data: entries }] = await Promise.all([
+        this.db.from('transactions')
+          .select('id, description, amount, date')
+          .gte('date', fmt(from)).lte('date', fmt(to))
+          .gte('amount', minAmt).lte('amount', maxAmt)
+          .order('date', { ascending: false })
+          .limit(30),
+        this.db.from('entries')
+          .select('id, description, amount, date')
+          .gte('date', fmt(from)).lte('date', fmt(to))
+          .gte('amount', minAmt).lte('amount', maxAmt)
+          .order('date', { ascending: false })
+          .limit(30),
+      ]);
+
+      const results: FinTrackMatch[] = [
+        ...(txs ?? []).map((t: any) => ({
+          id: t.id, kind: 'tx' as const,
+          description: t.description, amount: t.amount, date: t.date,
+          dateDiff: Math.abs((new Date(t.date).getTime() - txDate.getTime()) / 86400000),
+          amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
+        })),
+        ...(entries ?? []).map((e: any) => ({
+          id: e.id, kind: 'entry' as const,
+          description: e.description, amount: e.amount, date: e.date,
+          dateDiff: Math.abs((new Date(e.date).getTime() - txDate.getTime()) / 86400000),
+          amountDiff: Math.abs(e.amount - tx.amount) / tx.amount * 100,
+        })),
+      ];
+
+      // Sort: exact amount first, then by date proximity
+      results.sort((a, b) => a.amountDiff - b.amountDiff || a.dateDiff - b.dateDiff);
+      this.linkResults.set(results);
+    } catch {
+      this.toast.error('Erro ao buscar transações');
+    } finally {
+      this.linkLoading.set(false);
+    }
+  }
+
+  closeLinkModal() {
+    this.linkTarget.set(null);
+    this.linkResults.set([]);
+  }
+
+  async confirmLink(match: FinTrackMatch) {
+    const tx = this.linkTarget();
+    if (!tx) return;
+    try {
+      await this.db.from('pluggy_transactions').update({
+        status: 'MATCHED',
+        matched_tx_id:    match.kind === 'tx'    ? match.id : null,
+        matched_entry_id: match.kind === 'entry' ? match.id : null,
+      }).eq('id', tx.id);
+      this.allTxs.update(list =>
+        list.map(t => t.id === tx.id
+          ? { ...t, status: 'MATCHED' as const,
+              matched_tx_id:    match.kind === 'tx'    ? match.id : null,
+              matched_entry_id: match.kind === 'entry' ? match.id : null }
+          : t)
+      );
+      this.toast.success('Vínculo criado!');
+      this.closeLinkModal();
+    } catch {
+      this.toast.error('Erro ao vincular');
+    }
+  }
 
   trackById(_: number, t: PluggyTx) { return t.id; }
 
