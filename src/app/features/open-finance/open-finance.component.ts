@@ -115,7 +115,13 @@ export class OpenFinanceComponent implements OnInit {
     date: string;
     entryTypeId: string;
     categoryId: string;
-  }>({ description: '', amount: 0, date: '', entryTypeId: '', categoryId: '' });
+    billYear: number;
+    billMonth: number;
+  }>({ description: '', amount: 0, date: '', entryTypeId: '', categoryId: '', billYear: 0, billMonth: 0 });
+
+  // Available open bills for the selected card (id=null means bill doesn't exist yet)
+  readonly openBills = signal<{ id: string | null; year: number; month: number; label: string }[]>([]);
+
 
   readonly entryTypes = [
     { id: '7522ac4d-8202-4178-8db5-a14791362375', label: 'Salário' },
@@ -434,7 +440,9 @@ export class OpenFinanceComponent implements OnInit {
     this.modalTx.set(tx);
     this.modalTab.set(tab);
     if (tab === 'create') {
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '' });
+      const now = new Date();
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
+      if (tx.credit_card_id) this._loadOpenBills(tx.credit_card_id);
     }
     if (tab === 'link') {
       this._fetchLinkResults(tx);
@@ -444,6 +452,48 @@ export class OpenFinanceComponent implements OnInit {
   closeModal() {
     this.modalTx.set(null);
     this.linkResults.set([]);
+    this.openBills.set([]);
+  }
+
+  async _loadOpenBills(creditCardId: string) {
+    this.openBills.set([]);
+    const { data } = await this.db
+      .from('credit_card_bills')
+      .select('id, year, month, status')
+      .eq('credit_card_id', creditCardId)
+      .in('status', ['OPEN', 'FUTURE'])
+      .order('year').order('month')
+      .limit(12);
+
+    const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    type BillOption = { id: string | null; year: number; month: number; label: string };
+    const existing: BillOption[] = (data ?? []).map((b: any) => ({
+      id: b.id as string,
+      year: b.year as number,
+      month: b.month as number,
+      label: `${MONTHS[b.month - 1]}/${b.year}`,
+    }));
+
+    // Add months that don't have a bill yet
+    const now = new Date();
+    const extra: BillOption[] = [];
+    for (let i = 0; i <= 5; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      const y = d.getFullYear(), m = d.getMonth() + 1;
+      if (!existing.find(b => b.year === y && b.month === m)) {
+        extra.push({ id: null, year: y, month: m, label: `${MONTHS[m - 1]}/${y} (nova)` });
+      }
+    }
+
+    const all = [...existing, ...extra].sort((a, b) => a.year - b.year || a.month - b.month);
+    this.openBills.set(all);
+
+    // Default: first future/open bill (first in list that is >= current month)
+    const nowY = now.getFullYear(), nowM = now.getMonth() + 1;
+    const suggestion = all.find(b => b.year > nowY || (b.year === nowY && b.month >= nowM)) ?? all[0];
+    if (suggestion) {
+      this.patchCreateForm({ billYear: suggestion.year, billMonth: suggestion.month });
+    }
   }
 
   switchModalTab(tab: 'details' | 'link' | 'create') {
@@ -454,7 +504,9 @@ export class OpenFinanceComponent implements OnInit {
       this._fetchLinkResults(tx);
     }
     if (tab === 'create' && !this.createForm().description) {
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '' });
+      const now = new Date();
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
+      if (tx.credit_card_id) this._loadOpenBills(tx.credit_card_id);
     }
   }
 
@@ -580,7 +632,7 @@ export class OpenFinanceComponent implements OnInit {
 
   closeCreateModal() { this.closeModal(); }
 
-  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string; categoryId: string }>) {
+  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string; categoryId: string; billYear: number; billMonth: number }>) {
     this.createForm.update(f => ({ ...f, ...patch }));
   }
 
@@ -595,13 +647,21 @@ export class OpenFinanceComponent implements OnInit {
       const ownerId = (await this.db.auth.getUser()).data.user?.id;
       if (!ownerId) throw new Error('Usuário não autenticado');
 
-      // Build a "virtual" tx with edited values
-      const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
       const categoryId = form.categoryId || null;
 
       if (tx.credit_card_id) {
-        await this.createTransaction(edited, ownerId, categoryId);
+        const totalInstallments = tx.installment_total ?? 1;
+        const groupId = totalInstallments > 1 ? crypto.randomUUID() : undefined;
+        for (let i = 0; i < totalInstallments; i++) {
+          // Calculate bill year/month for each installment
+          let billMonth = form.billMonth + i;
+          let billYear  = form.billYear + Math.floor((billMonth - 1) / 12);
+          billMonth     = ((billMonth - 1) % 12) + 1;
+          const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
+          await this.createTransaction(edited, ownerId, categoryId, billYear, billMonth, i + 1, totalInstallments, groupId);
+        }
       } else {
+        const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
         await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId);
       }
 
@@ -635,10 +695,17 @@ export class OpenFinanceComponent implements OnInit {
     if (error) throw new Error(error.message);
   }
 
-  private async createTransaction(tx: PluggyTx, ownerId: string, categoryId: string | null = null) {
-    const d = new Date(tx.date);
-    const year = d.getFullYear(), month = d.getMonth() + 1;
+  private async createTransaction(
+    tx: PluggyTx, ownerId: string,
+    categoryId: string | null = null,
+    billYear?: number, billMonth?: number,
+    installmentNumber?: number, totalInstallments?: number,
+    installmentGroupId?: string,
+  ) {
+    const year  = billYear  ?? new Date(tx.date).getFullYear();
+    const month = billMonth ?? (new Date(tx.date).getMonth() + 1);
 
+    // Find or create the bill for this year/month
     const { data: bill, error: billErr } = await this.db
       .from('credit_card_bills')
       .select('id')
@@ -659,17 +726,32 @@ export class OpenFinanceComponent implements OnInit {
       billId = newBill.id;
     }
 
-    const { error } = await this.db.from('transactions').insert({
+    // For installments 2+, derive a date within the correct month
+    let txDate = tx.date;
+    if (installmentNumber && installmentNumber > 1) {
+      const base = new Date(tx.date);
+      const day  = Math.min(base.getDate(), new Date(year, month, 0).getDate());
+      txDate = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    }
+
+    const payload: any = {
       owner_id:            ownerId,
       description:         tx.description,
       amount:              tx.amount,
-      date:                tx.date,
+      date:                txDate,
       credit_card_id:      tx.credit_card_id,
       credit_card_bill_id: billId,
       category_id:         categoryId,
       status:              'REALIZED',
       labels:              [],
-    });
+    };
+    if (totalInstallments && totalInstallments > 1) {
+      payload.installment_number  = installmentNumber;
+      payload.total_installments  = totalInstallments;
+      payload.installment_group_id = installmentGroupId;
+    }
+
+    const { error } = await this.db.from('transactions').insert(payload);
     if (error) throw new Error(error.message);
   }
 
