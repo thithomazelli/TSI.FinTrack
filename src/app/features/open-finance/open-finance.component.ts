@@ -93,15 +93,16 @@ export class OpenFinanceComponent implements OnInit {
   // Map pluggy tx id → top suggestions (computed after load)
   readonly suggestions = signal<Map<string, FinTrackMatch[]>>(new Map());
 
-  // Link modal state
-  readonly linkTarget   = signal<PluggyTx | null>(null);
+  // Unified modal state
+  readonly modalTx      = signal<PluggyTx | null>(null);
+  readonly modalTab     = signal<'details' | 'link' | 'create'>('details');
+
+  // Link tab state
   readonly linkResults  = signal<FinTrackMatch[]>([]);
   readonly linkLoading  = signal(false);
 
-  // Create modal state
-  readonly createTarget   = signal<PluggyTx | null>(null);
-  readonly createLoading  = signal(false);
-  // Editable fields in create modal
+  // Create tab state
+  readonly createLoading = signal(false);
   readonly createForm = signal<{
     description: string;
     amount: number;
@@ -115,7 +116,6 @@ export class OpenFinanceComponent implements OnInit {
     { id: '6b2ca237-b9bb-4658-ba28-fff1da0ead6e', label: 'Transferência' },
     { id: 'd294abe3-7697-4692-b50d-2ba321f907cb', label: 'Outro' },
   ];
-  // kept for compatibility but form.entryTypeId is used now
   readonly selectedEntryTypeId = signal<string>(this.entryTypes[0].id);
 
   readonly tabs: { key: TabKey; label: string }[] = [
@@ -422,15 +422,46 @@ export class OpenFinanceComponent implements OnInit {
   async ignoreOne(id: string)  { await this.setStatus([id], 'IGNORED'); }
   async restoreOne(id: string) { await this.setStatus([id], 'PENDING'); }
 
+  openModal(tx: PluggyTx, tab: 'details' | 'link' | 'create' = 'details') {
+    this.modalTx.set(tx);
+    this.modalTab.set(tab);
+    if (tab === 'create') {
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id });
+    }
+    if (tab === 'link') {
+      this._fetchLinkResults(tx);
+    }
+  }
+
+  closeModal() {
+    this.modalTx.set(null);
+    this.linkResults.set([]);
+  }
+
+  switchModalTab(tab: 'details' | 'link' | 'create') {
+    const tx = this.modalTx();
+    if (!tx) return;
+    this.modalTab.set(tab);
+    if (tab === 'link' && this.linkResults().length === 0 && !this.linkLoading()) {
+      this._fetchLinkResults(tx);
+    }
+    if (tab === 'create' && !this.createForm().description) {
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id });
+    }
+  }
+
   async openLinkModal(tx: PluggyTx) {
-    this.linkTarget.set(tx);
+    this.openModal(tx, 'link');
+  }
+
+  async _fetchLinkResults(tx: PluggyTx) {
     this.linkResults.set([]);
     this.linkLoading.set(true);
 
     try {
       const txDate = new Date(tx.date);
-      const from = new Date(txDate); from.setDate(from.getDate() - 60);
-      const to   = new Date(txDate); to.setDate(to.getDate() + 60);
+      const from = new Date(txDate); from.setDate(from.getDate() - 7);
+      const to   = new Date(txDate); to.setDate(to.getDate() + 7);
       const fmt  = (d: Date) => d.toISOString().split('T')[0];
 
       // Find pluggy_transaction ids already linked so we can exclude them
@@ -502,13 +533,8 @@ export class OpenFinanceComponent implements OnInit {
     }
   }
 
-  closeLinkModal() {
-    this.linkTarget.set(null);
-    this.linkResults.set([]);
-  }
-
   async confirmLink(match: FinTrackMatch) {
-    const tx = this.linkTarget();
+    const tx = this.modalTx();
     if (!tx) return;
     try {
       // Link in staging table
@@ -533,23 +559,15 @@ export class OpenFinanceComponent implements OnInit {
           : t)
       );
       this.toast.success('Vínculo criado e valor atualizado!');
-      this.closeLinkModal();
+      this.closeModal();
     } catch {
       this.toast.error('Erro ao vincular');
     }
   }
 
-  openCreateModal(tx: PluggyTx) {
-    this.createTarget.set(tx);
-    this.createForm.set({
-      description: tx.description,
-      amount:      tx.amount,
-      date:        tx.date,
-      entryTypeId: this.entryTypes[0].id,
-    });
-  }
+  openCreateModal(tx: PluggyTx) { this.openModal(tx, 'create'); }
 
-  closeCreateModal() { this.createTarget.set(null); }
+  closeCreateModal() { this.closeModal(); }
 
   patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string }>) {
     this.createForm.update(f => ({ ...f, ...patch }));
@@ -583,7 +601,7 @@ export class OpenFinanceComponent implements OnInit {
         list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
       );
       this.toast.success('Lançamento criado!');
-      this.closeCreateModal();
+      this.closeModal();
     } catch (e: any) {
       this.toast.error(e.message ?? 'Erro ao criar lançamento');
     } finally {
