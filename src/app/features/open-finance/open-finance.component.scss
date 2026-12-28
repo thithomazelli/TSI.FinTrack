@@ -306,11 +306,14 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
 
   & + & { margin-left: 3px; }
 
-  &.link:hover    { background: color-mix(in srgb, #6366f1 15%, transparent); border-color: #6366f1; color: #4f46e5; }
-  &.create:hover  { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; color: #16a34a; }
-  &.confirm:hover { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; color: #16a34a; }
-  &.ignore:hover  { background: color-mix(in srgb, #ef4444 12%, transparent); border-color: #ef4444; color: #dc2626; }
-  &.restore:hover { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); color: var(--color-accent); }
+  &.link    { border-color: #818cf8; color: #4f46e5; background: color-mix(in srgb, #6366f1 8%, var(--color-surface-2));
+              &:hover { background: color-mix(in srgb, #6366f1 18%, transparent); } }
+  &.create  { border-color: #4ade80; color: #16a34a; background: color-mix(in srgb, #22c55e 8%, var(--color-surface-2));
+              &:hover { background: color-mix(in srgb, #22c55e 18%, transparent); } }
+  &.confirm { border-color: #86efac; color: #15803d; background: color-mix(in srgb, #22c55e 5%, var(--color-surface-2));
+              &:hover { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; } }
+  &.ignore  { &:hover { background: color-mix(in srgb, #ef4444 12%, transparent); border-color: #ef4444; color: #dc2626; } }
+  &.restore { &:hover { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); color: var(--color-accent); } }
 }
 
 .spin-icon {

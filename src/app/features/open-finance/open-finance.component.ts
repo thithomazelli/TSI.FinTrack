@@ -429,38 +429,61 @@ export class OpenFinanceComponent implements OnInit {
 
     try {
       const txDate = new Date(tx.date);
-      const from = new Date(txDate); from.setDate(from.getDate() - 7);
-      const to   = new Date(txDate); to.setDate(to.getDate() + 7);
+      const from = new Date(txDate); from.setDate(from.getDate() - 60);
+      const to   = new Date(txDate); to.setDate(to.getDate() + 60);
       const fmt  = (d: Date) => d.toISOString().split('T')[0];
 
-      // Search with wider amount tolerance: ±30%
-      const minAmt = tx.amount * 0.7;
-      const maxAmt = tx.amount * 1.3;
+      // Find pluggy_transaction ids already linked so we can exclude them
+      const { data: linked } = await this.db
+        .from('pluggy_transactions')
+        .select('matched_tx_id, matched_entry_id')
+        .not('status', 'eq', 'PENDING');
+      const linkedTxIds    = new Set((linked ?? []).map((r: any) => r.matched_tx_id).filter(Boolean));
+      const linkedEntryIds = new Set((linked ?? []).map((r: any) => r.matched_entry_id).filter(Boolean));
 
-      const [{ data: txs }, { data: entries }] = await Promise.all([
-        this.db.from('transactions')
-          .select('id, description, amount, date')
+      let fintrackTxs:    any[] = [];
+      let fintrackEntries: any[] = [];
+
+      if (tx.credit_card_id) {
+        // Cartão de crédito → só transactions do mesmo cartão sem vínculo
+        const { data } = await this.db.from('transactions')
+          .select('id, description, amount, date, credit_card_id')
+          .eq('credit_card_id', tx.credit_card_id)
           .gte('date', fmt(from)).lte('date', fmt(to))
-          .gte('amount', minAmt).lte('amount', maxAmt)
           .order('date', { ascending: false })
-          .limit(30),
-        this.db.from('entries')
-          .select('id, description, amount, date')
+          .limit(100);
+        fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+
+      } else if (tx.type === 'DEBIT' && tx.account_id) {
+        // Débito em conta → só transactions da mesma conta sem vínculo
+        const { data } = await this.db.from('transactions')
+          .select('id, description, amount, date, account_id')
+          .eq('account_id', tx.account_id)
           .gte('date', fmt(from)).lte('date', fmt(to))
-          .gte('amount', minAmt).lte('amount', maxAmt)
           .order('date', { ascending: false })
-          .limit(30),
-      ]);
+          .limit(100);
+        fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+
+      } else if (tx.type === 'CREDIT' && tx.account_id) {
+        // Crédito em conta (entrada) → só entries da mesma conta sem vínculo
+        const { data } = await this.db.from('entries')
+          .select('id, description, amount, date, account_id')
+          .eq('account_id', tx.account_id)
+          .gte('date', fmt(from)).lte('date', fmt(to))
+          .order('date', { ascending: false })
+          .limit(100);
+        fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+      }
 
       const results: FinTrackMatch[] = [
-        ...(txs ?? []).map((t: any) => ({
+        ...fintrackTxs.map((t: any) => ({
           id: t.id, kind: 'tx' as const,
           description: t.description, amount: t.amount, date: t.date,
           dateDiff: Math.abs((new Date(t.date).getTime() - txDate.getTime()) / 86400000),
           amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
           score: 0,
         })),
-        ...(entries ?? []).map((e: any) => ({
+        ...fintrackEntries.map((e: any) => ({
           id: e.id, kind: 'entry' as const,
           description: e.description, amount: e.amount, date: e.date,
           dateDiff: Math.abs((new Date(e.date).getTime() - txDate.getTime()) / 86400000),
@@ -469,7 +492,7 @@ export class OpenFinanceComponent implements OnInit {
         })),
       ];
 
-      // Sort: exact amount first, then by date proximity
+      // Sort: amount proximity first, then date
       results.sort((a, b) => a.amountDiff - b.amountDiff || a.dateDiff - b.dateDiff);
       this.linkResults.set(results);
     } catch {
