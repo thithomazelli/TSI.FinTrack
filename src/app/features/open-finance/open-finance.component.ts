@@ -475,14 +475,15 @@ export class OpenFinanceComponent implements OnInit {
 
   async _loadOpenBills(creditCardId: string) {
     this.openBills.set([]);
-    // Fetch all bills for this card in the near window to know which months are taken (even if closed)
     const now = new Date();
-    const windowStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2,'0')}-01`;
+    const nowY = now.getFullYear(), nowM = now.getMonth() + 1;
+
+    // Fetch all bills by year/month (not closing_date) to reliably cover the current month
     const { data } = await this.db
       .from('credit_card_bills')
       .select('id, year, month, status')
       .eq('credit_card_id', creditCardId)
-      .gte('closing_date', windowStart)
+      .or(`year.gt.${nowY},and(year.eq.${nowY},month.gte.${nowM})`)
       .order('year').order('month')
       .limit(12);
 
@@ -490,7 +491,8 @@ export class OpenFinanceComponent implements OnInit {
     type BillOption = { id: string | null; year: number; month: number; label: string };
 
     const allFetched: any[] = data ?? [];
-    // Only OPEN/FUTURE bills are selectable options
+
+    // Only OPEN/FUTURE bills are selectable
     const openBills: BillOption[] = allFetched
       .filter((b: any) => b.status === 'OPEN' || b.status === 'FUTURE')
       .map((b: any) => ({
@@ -500,27 +502,32 @@ export class OpenFinanceComponent implements OnInit {
         label: `${MONTHS[b.month - 1]}/${b.year}`,
       }));
 
-    // Months that already have ANY bill (open or closed) — don't offer as "nova"
+    // Months that already have ANY bill — don't offer as "nova"
     const takenMonths = new Set(allFetched.map((b: any) => `${b.year}-${b.month}`));
 
-    // Add future months that have no bill yet
+    // Add future months without any bill (start from next month — never offer current if it's taken or closed)
     const extra: BillOption[] = [];
-    for (let i = 0; i <= 5; i++) {
-      const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    for (let i = 1; i <= 6; i++) {
+      const d = new Date(nowY, now.getMonth() + i, 1);
       const y = d.getFullYear(), m = d.getMonth() + 1;
       if (!takenMonths.has(`${y}-${m}`)) {
         extra.push({ id: null, year: y, month: m, label: `${MONTHS[m - 1]}/${y} (nova)` });
       }
     }
 
-    const existing = openBills;
+    // Also include current month if it's OPEN (not closed/paid)
+    if (!takenMonths.has(`${nowY}-${nowM}`)) {
+      extra.unshift({ id: null, year: nowY, month: nowM, label: `${MONTHS[nowM - 1]}/${nowY} (nova)` });
+    }
 
-    const all = [...existing, ...extra].sort((a, b) => a.year - b.year || a.month - b.month);
+    const all = [...openBills, ...extra].sort((a, b) => a.year - b.year || a.month - b.month);
     this.openBills.set(all);
 
-    // Default: first future/open bill (first in list that is >= current month)
-    const nowY = now.getFullYear(), nowM = now.getMonth() + 1;
-    const suggestion = all.find(b => b.year > nowY || (b.year === nowY && b.month >= nowM)) ?? all[0];
+    // Default: next open bill after today, never current month if it already has a bill
+    const suggestion =
+      all.find(b => b.year > nowY || (b.year === nowY && b.month > nowM)) ??
+      all.find(b => b.year === nowY && b.month === nowM) ??
+      all[0];
     if (suggestion) {
       this.patchCreateForm({ billYear: suggestion.year, billMonth: suggestion.month });
     }
@@ -528,36 +535,81 @@ export class OpenFinanceComponent implements OnInit {
 
   async _loadLinkedRecord(tx: PluggyTx) {
     this.linkedRecord.set(null);
-    if (!tx.matched_tx_id && !tx.matched_entry_id) return;
     this.linkedRecordLoading.set(true);
     try {
+      // 1. Try direct link via matched_tx_id / matched_entry_id
       if (tx.matched_tx_id) {
         const { data } = await this.db
           .from('transactions')
-          .select('id, description, amount, date, account_id, credit_card_id, category_id, accounts(name), credit_cards(name), categories(name)')
+          .select('id, description, amount, date, accounts(name), credit_cards(name), categories(name)')
           .eq('id', tx.matched_tx_id)
           .maybeSingle();
-        if (data) this.linkedRecord.set({
-          kind: 'tx', id: data.id,
-          description: data.description,
-          amount: data.amount,
-          date: data.date,
-          account: (data.accounts as any)?.name,
-          creditCard: (data.credit_cards as any)?.name,
-          category: (data.categories as any)?.name,
-        });
-      } else if (tx.matched_entry_id) {
+        if (data) {
+          this.linkedRecord.set({
+            kind: 'tx', id: data.id,
+            description: data.description, amount: data.amount, date: data.date,
+            account: (data.accounts as any)?.name,
+            creditCard: (data.credit_cards as any)?.name,
+            category: (data.categories as any)?.name,
+          });
+          return;
+        }
+      }
+      if (tx.matched_entry_id) {
         const { data } = await this.db
           .from('entries')
-          .select('id, description, amount, date, account_id, accounts(name)')
+          .select('id, description, amount, date, accounts(name)')
           .eq('id', tx.matched_entry_id)
           .maybeSingle();
-        if (data) this.linkedRecord.set({
-          kind: 'entry', id: data.id,
-          description: data.description,
-          amount: data.amount,
-          date: data.date,
-          account: (data.accounts as any)?.name,
+        if (data) {
+          this.linkedRecord.set({
+            kind: 'entry', id: data.id,
+            description: data.description, amount: data.amount, date: data.date,
+            account: (data.accounts as any)?.name,
+          });
+          return;
+        }
+      }
+
+      // 2. Fallback: search by same amount + same card/account + date ±7 days
+      const txDate = new Date(tx.date);
+      const dateFrom = new Date(txDate); dateFrom.setDate(txDate.getDate() - 7);
+      const dateTo   = new Date(txDate); dateTo.setDate(txDate.getDate() + 7);
+      const fmt = (d: Date) => d.toISOString().split('T')[0];
+
+      if (tx.credit_card_id) {
+        const { data } = await this.db
+          .from('transactions')
+          .select('id, description, amount, date, accounts(name), credit_cards(name), categories(name)')
+          .eq('credit_card_id', tx.credit_card_id)
+          .eq('amount', tx.amount)
+          .gte('date', fmt(dateFrom))
+          .lte('date', fmt(dateTo))
+          .order('date', { ascending: false })
+          .limit(1);
+        const r = data?.[0];
+        if (r) this.linkedRecord.set({
+          kind: 'tx', id: r.id,
+          description: r.description, amount: r.amount, date: r.date,
+          account: (r.accounts as any)?.name,
+          creditCard: (r.credit_cards as any)?.name,
+          category: (r.categories as any)?.name,
+        });
+      } else if (tx.account_id) {
+        const { data } = await this.db
+          .from('entries')
+          .select('id, description, amount, date, accounts(name)')
+          .eq('account_id', tx.account_id)
+          .eq('amount', tx.amount)
+          .gte('date', fmt(dateFrom))
+          .lte('date', fmt(dateTo))
+          .order('date', { ascending: false })
+          .limit(1);
+        const r = data?.[0];
+        if (r) this.linkedRecord.set({
+          kind: 'entry', id: r.id,
+          description: r.description, amount: r.amount, date: r.date,
+          account: (r.accounts as any)?.name,
         });
       }
     } finally {
@@ -894,7 +946,7 @@ export class OpenFinanceComponent implements OnInit {
       credit_card_id:      tx.credit_card_id,
       credit_card_bill_id: billId,
       category_id:         categoryId,
-      status:              'REALIZED',
+      status:              'PROJECTED',
       labels:              [],
     };
     if (isInstallment) {
