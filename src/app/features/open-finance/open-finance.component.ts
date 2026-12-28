@@ -225,7 +225,7 @@ export class OpenFinanceComponent implements OnInit {
       const { data: txData } = await this.db
         .from('pluggy_transactions')
         .select('*')
-        .order('date', { ascending: false });
+        .order('date', { ascending: true });
 
       const [
         { data: accts },
