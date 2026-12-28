@@ -476,12 +476,12 @@ export class OpenFinanceComponent implements OnInit {
       let fintrackEntries: any[] = [];
 
       if (tx.credit_card_id) {
-        // Cartão de crédito → só transactions do mesmo cartão sem vínculo
+        // Cartão de crédito → usa purchase_date (data da compra) p/ filtrar e exibir
         const { data } = await this.db.from('transactions')
-          .select('id, description, amount, date, credit_card_id')
+          .select('id, description, amount, date, purchase_date, credit_card_id')
           .eq('credit_card_id', tx.credit_card_id)
-          .gte('date', fmt(from)).lte('date', fmt(to))
-          .order('date', { ascending: false })
+          .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to))
+          .order('purchase_date', { ascending: false })
           .limit(100);
         fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
 
@@ -507,13 +507,16 @@ export class OpenFinanceComponent implements OnInit {
       }
 
       const results: FinTrackMatch[] = [
-        ...fintrackTxs.map((t: any) => ({
-          id: t.id, kind: 'tx' as const,
-          description: t.description, amount: t.amount, date: t.date,
-          dateDiff: Math.abs((new Date(t.date).getTime() - txDate.getTime()) / 86400000),
-          amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
-          score: 0,
-        })),
+        ...fintrackTxs.map((t: any) => {
+          const displayDate = t.purchase_date ?? t.date;
+          return {
+            id: t.id, kind: 'tx' as const,
+            description: t.description, amount: t.amount, date: displayDate,
+            dateDiff: Math.abs((new Date(displayDate).getTime() - txDate.getTime()) / 86400000),
+            amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
+            score: 0,
+          };
+        }),
         ...fintrackEntries.map((e: any) => ({
           id: e.id, kind: 'entry' as const,
           description: e.description, amount: e.amount, date: e.date,
