@@ -693,7 +693,7 @@ export class OpenFinanceComponent implements OnInit {
     }
   }
 
-  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, categoryId: string | null = null) {
+  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, _categoryId: string | null = null) {
     const { error } = await this.db.from('entries').insert({
       owner_id:    ownerId,
       description: tx.description,
@@ -701,7 +701,6 @@ export class OpenFinanceComponent implements OnInit {
       date:        tx.date,
       account_id:  tx.account_id,
       type_id:     typeId,
-      category_id: categoryId,
       labels:      [],
     });
     if (error) throw new Error(error.message);

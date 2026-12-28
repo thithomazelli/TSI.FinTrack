@@ -395,17 +395,19 @@
                   <label class="field-label">Data</label>
                 </div>
               </div>
-              <div class="field">
-                <select class="field-input"
-                        [ngModel]="createForm().categoryId"
-                        (ngModelChange)="patchCreateForm({ categoryId: $event })">
-                  <option value=""> </option>
-                  @for (cat of categories(); track cat.id) {
-                    <option [value]="cat.id">{{ cat.name }}</option>
-                  }
-                </select>
-                <label class="field-label">Categoria</label>
-              </div>
+              @if (!(!modalTx()!.credit_card_id && modalTx()!.type === 'CREDIT')) {
+                <div class="field">
+                  <select class="field-input"
+                          [ngModel]="createForm().categoryId"
+                          (ngModelChange)="patchCreateForm({ categoryId: $event })">
+                    <option value=""> </option>
+                    @for (cat of categories(); track cat.id) {
+                      <option [value]="cat.id">{{ cat.name }}</option>
+                    }
+                  </select>
+                  <label class="field-label">Categoria</label>
+                </div>
+              }
             </div>
 
             <div class="create-dest">
