@@ -672,26 +672,66 @@ export class OpenFinanceComponent implements OnInit {
       if (tx.credit_card_id) {
         const totalInstallments = tx.installment_total ?? 1;
         const groupId = totalInstallments > 1 ? crypto.randomUUID() : undefined;
+
+        // createdTxIds[i] = FinTrack transaction ID for installment (i+1)
+        const createdTxIds: string[] = [];
         for (let i = 0; i < totalInstallments; i++) {
-          // Calculate bill year/month for each installment
           let billMonth = form.billMonth + i;
           let billYear  = form.billYear + Math.floor((billMonth - 1) / 12);
           billMonth     = ((billMonth - 1) % 12) + 1;
           const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
-          await this.createTransaction(edited, ownerId, categoryId, billYear, billMonth, i + 1, totalInstallments, groupId);
+          const txId = await this.createTransaction(edited, ownerId, categoryId, billYear, billMonth, i + 1, totalInstallments, groupId);
+          createdTxIds.push(txId);
+        }
+
+        // Link the clicked Pluggy tx (installment 1) to the first created FinTrack tx
+        await this.db.from('pluggy_transactions')
+          .update({ status: 'CONFIRMED', matched_tx_id: createdTxIds[0] })
+          .eq('id', tx.id);
+        this.allTxs.update(list =>
+          list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
+        );
+
+        // Auto-confirm sibling Pluggy installments (parcelas 2+)
+        if (totalInstallments > 1) {
+          const { data: siblings } = await this.db
+            .from('pluggy_transactions')
+            .select('id, installment_number')
+            .eq('credit_card_id', tx.credit_card_id)
+            .eq('installment_total', totalInstallments)
+            .eq('amount', tx.amount)
+            .neq('id', tx.id)
+            .in('status', ['PENDING', 'MATCHED']);
+
+          if (siblings) {
+            for (const sib of siblings) {
+              const sibInstNum: number = sib.installment_number ?? 0;
+              const fintrackTxId = createdTxIds[sibInstNum - 1];
+              if (fintrackTxId) {
+                await this.db.from('pluggy_transactions').update({
+                  status: 'CONFIRMED',
+                  matched_tx_id: fintrackTxId,
+                }).eq('id', sib.id);
+              }
+            }
+            // Update local list for siblings
+            const sibIds = new Set(siblings.map(s => s.id));
+            this.allTxs.update(list =>
+              list.map(t => sibIds.has(t.id) ? { ...t, status: 'CONFIRMED' as const } : t)
+            );
+          }
         }
       } else {
         const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
         await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId);
+
+        await this.db.from('pluggy_transactions')
+          .update({ status: 'CONFIRMED' })
+          .eq('id', tx.id);
+        this.allTxs.update(list =>
+          list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
+        );
       }
-
-      await this.db.from('pluggy_transactions')
-        .update({ status: 'CONFIRMED' })
-        .eq('id', tx.id);
-
-      this.allTxs.update(list =>
-        list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
-      );
       this.toast.success('Lançamento criado!');
       this.closeModal();
     } catch (e: any) {
@@ -753,9 +793,14 @@ export class OpenFinanceComponent implements OnInit {
       txDate = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
     }
 
+    const isInstallment = totalInstallments && totalInstallments > 1;
+    const description = isInstallment
+      ? `${tx.description} - ${installmentNumber}/${totalInstallments}`
+      : tx.description;
+
     const payload: any = {
       owner_id:            ownerId,
-      description:         tx.description,
+      description,
       amount:              tx.amount,
       date:                txDate,
       credit_card_id:      tx.credit_card_id,
@@ -764,14 +809,15 @@ export class OpenFinanceComponent implements OnInit {
       status:              'REALIZED',
       labels:              [],
     };
-    if (totalInstallments && totalInstallments > 1) {
-      payload.installment_number  = installmentNumber;
-      payload.total_installments  = totalInstallments;
+    if (isInstallment) {
+      payload.installment_number   = installmentNumber;
+      payload.total_installments   = totalInstallments;
       payload.installment_group_id = installmentGroupId;
     }
 
-    const { error } = await this.db.from('transactions').insert(payload);
+    const { data: created, error } = await this.db.from('transactions').insert(payload).select('id').single();
     if (error) throw new Error(error.message);
+    return created.id as string;
   }
 
   trackById(_: number, t: PluggyTx) { return t.id; }
