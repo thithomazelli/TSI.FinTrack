@@ -246,8 +246,8 @@
 
   <!-- ── Unified modal ── -->
   @if (modalTx()) {
-    <div class="link-overlay" (click)="closeModal()">
-      <div class="link-modal" (click)="$event.stopPropagation()">
+    <div class="link-overlay" (mousedown)="$event.target === $event.currentTarget && closeModal()">
+      <div class="link-modal" (mousedown)="$event.stopPropagation()">
 
         <!-- Header -->
         <div class="link-modal-header">
@@ -388,11 +388,11 @@
                          [ngModel]="createForm().amount"
                          (ngModelChange)="patchCreateForm({ amount: $event })">
                 </div>
-                <div class="create-field">
-                  <label class="create-field-label">Data</label>
-                  <input class="create-field-input" type="date"
+                <div class="field field--date">
+                  <input class="field-input" type="date" placeholder=" "
                          [value]="createForm().date"
                          (input)="patchCreateForm({ date: $any($event.target).value })">
+                  <label class="field-label">Data</label>
                 </div>
               </div>
               <div class="create-field">
