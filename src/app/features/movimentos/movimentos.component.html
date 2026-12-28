@@ -441,6 +441,9 @@
             @if ($any(item.raw).totalInstallments > 1) {
               <span class="sub-badge">{{ $any(item.raw).installmentNumber }}/{{ $any(item.raw).totalInstallments }}</span>
             }
+            @if (item.pluggyLinked) {
+              <span class="of-badge" title="Importado via Open Finance">OF</span>
+            }
           </div>
         </td>
         <td (dblclick)="item.kind !== 'savings' && openEdit(item)" (contextmenu)="onRowContextMenu($event, item)">
@@ -811,7 +814,12 @@
        [tsiModalKeyEnter]="saveEntry.bind(this)"
        [tsiModalKeyEscape]="closeModal.bind(this)">
     <div class="modal-header">
-      <h3 class="modal-title">{{ (editingId() ? 'movimentos.editEntry' : 'movimentos.newEntry') | translate }}</h3>
+      <div class="modal-title-row">
+        <h3 class="modal-title">{{ (editingId() ? 'movimentos.editEntry' : 'movimentos.newEntry') | translate }}</h3>
+        @if (editingPluggyLinked()) {
+          <span class="of-badge of-badge--modal" title="Importado via Open Finance">Open Finance</span>
+        }
+      </div>
       <button class="modal-close" (click)="closeModal()">✕</button>
     </div>
 
@@ -969,7 +977,12 @@
        [tsiModalKeyEnter]="saveTransaction.bind(this)"
        [tsiModalKeyEscape]="closeModal.bind(this)">
     <div class="modal-header">
-      <h3 class="modal-title">{{ (editingId() ? 'movimentos.editTransaction' : 'movimentos.newTransaction') | translate }}</h3>
+      <div class="modal-title-row">
+        <h3 class="modal-title">{{ (editingId() ? 'movimentos.editTransaction' : 'movimentos.newTransaction') | translate }}</h3>
+        @if (editingPluggyLinked()) {
+          <span class="of-badge of-badge--modal" title="Importado via Open Finance">Open Finance</span>
+        }
+      </div>
       <button class="modal-close" (click)="closeModal()">✕</button>
     </div>
 

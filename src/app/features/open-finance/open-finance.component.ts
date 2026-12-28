@@ -619,11 +619,19 @@ export class OpenFinanceComponent implements OnInit {
         matched_entry_id: match.kind === 'entry' ? match.id : null,
       }).eq('id', tx.id);
 
-      // Update amount of the existing FinTrack record to match Pluggy value
+      // Update date, amount and status of the existing FinTrack record
       if (match.kind === 'tx') {
-        await this.db.from('transactions').update({ amount: tx.amount }).eq('id', match.id);
+        await this.db.from('transactions').update({
+          amount: tx.amount,
+          date:   tx.date,
+          status: 'REALIZED',
+        }).eq('id', match.id);
       } else {
-        await this.db.from('entries').update({ amount: tx.amount }).eq('id', match.id);
+        await this.db.from('entries').update({
+          amount: tx.amount,
+          date:   tx.date,
+          status: 'REALIZED',
+        }).eq('id', match.id);
       }
 
       this.allTxs.update(list =>

@@ -56,6 +56,7 @@ export interface MovimentoItem {
   kind: 'entry' | 'transaction' | 'savings';
   id: string;
   date: string;
+  pluggyLinked?: boolean;
   /** Purchase date for credit card transactions; null for others. */
   purchaseDate: string | null;
   description: string;
@@ -169,9 +170,14 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   readonly dateFrom = signal<string>(this.defaultFrom());
   readonly dateTo = signal<string>(this.defaultTo());
 
+  // Open Finance linked IDs
+  readonly pluggyLinkedTxIds = signal<Set<string>>(new Set());
+  readonly pluggyLinkedEntryIds = signal<Set<string>>(new Set());
+
   // Modal
   readonly modalMode = signal<ModalMode>(null);
   readonly editingId = signal<string | null>(null);
+  readonly editingPluggyLinked = signal(false);
 
   // Entry form fields
   formEntryDescription = '';
@@ -215,6 +221,9 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
 
   // Computed unified list
   readonly allItems = computed<MovimentoItem[]>(() => {
+    const linkedTxIds = this.pluggyLinkedTxIds();
+    const linkedEntryIds = this.pluggyLinkedEntryIds();
+
     const entries: MovimentoItem[] = this.allEntries().map(e => ({
       kind: 'entry',
       id: e.id,
@@ -227,6 +236,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       accountId: e.accountId,
       typeId: e.typeId,
       position: e.position,
+      pluggyLinked: linkedEntryIds.has(e.id),
       raw: e,
     }));
 
@@ -243,6 +253,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       accountId: t.accountId,
       creditCardId: t.creditCardId,
       position: t.position,
+      pluggyLinked: linkedTxIds.has(t.id),
       raw: t,
     }));
 
@@ -935,7 +946,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       const endOfMonth = new Date(+this.year(), +this.month(), 0).toISOString().split('T')[0];
       const today = now.toISOString().split('T')[0];
 
-      const [entriesRes, txsRes, totalsRes, rangeBalanceRes, savingsTotals, savingsMovsRes, availableRes, projectedRes, savingsAvailableRes, savingsProjectedRes] = await Promise.all([
+      const [entriesRes, txsRes, totalsRes, rangeBalanceRes, savingsTotals, savingsMovsRes, availableRes, projectedRes, savingsAvailableRes, savingsProjectedRes, pluggyLinkedRes] = await Promise.all([
         this.supabase.client
           .from('entries')
           .select('*')
@@ -965,10 +976,19 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
         this.balanceService.getBalanceUpTo(endOfMonth),
         this.savingsService.getBalanceUpTo(today),
         this.savingsService.getBalanceUpTo(endOfMonth),
+        this.supabase.client
+          .from('pluggy_transactions')
+          .select('matched_tx_id, matched_entry_id')
+          .eq('owner_id', uid)
+          .eq('status', 'CONFIRMED'),
       ]);
 
       if (entriesRes.error) throw entriesRes.error;
       if (txsRes.error) throw txsRes.error;
+
+      const linkedRows = pluggyLinkedRes.data ?? [];
+      this.pluggyLinkedTxIds.set(new Set(linkedRows.map((r: any) => r.matched_tx_id).filter(Boolean)));
+      this.pluggyLinkedEntryIds.set(new Set(linkedRows.map((r: any) => r.matched_entry_id).filter(Boolean)));
 
       const totalsRow = Array.isArray(totalsRes.data) ? totalsRes.data[0] : totalsRes.data;
       this.periodTotals.set({
@@ -1234,6 +1254,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
 
   openEdit(item: MovimentoItem): void {
     this.editingId.set(item.id);
+    this.editingPluggyLinked.set(item.pluggyLinked ?? false);
     this.editModalTab.set('details');
     this.editInstallments.set([]);
     this.installmentsPage.set(0);
