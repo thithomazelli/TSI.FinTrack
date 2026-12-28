@@ -11,6 +11,9 @@ import { FormsModule } from '@angular/forms';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { ToastService } from '../../shared/services/toast.service';
+import { CategoryService } from '../../core/services/category.service';
+import { Category } from '../../core/models/interfaces/category.interface';
+import { CurrencyMaskDirective } from '../../shared/directives/currency-mask.directive';
 
 export interface FinTrackMatch {
   id: string;
@@ -73,12 +76,15 @@ type TabKey = 'pending' | 'matched' | 'confirmed' | 'ignored' | 'all';
   templateUrl: './open-finance.component.html',
   styleUrls: ['./open-finance.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyPipe, DatePipe, DecimalPipe, NgClass, SlicePipe, FormsModule],
+  imports: [CurrencyPipe, DatePipe, DecimalPipe, NgClass, SlicePipe, FormsModule, CurrencyMaskDirective],
 })
 export class OpenFinanceComponent implements OnInit {
-  private readonly supa  = inject(SupabaseService);
-  private readonly toast = inject(ToastService);
+  private readonly supa            = inject(SupabaseService);
+  private readonly toast           = inject(ToastService);
+  private readonly categoryService = inject(CategoryService);
   private get db() { return this.supa.client; }
+
+  readonly categories = signal<Category[]>([]);
 
   readonly loading   = signal(true);
   readonly syncing   = signal(false);
@@ -108,7 +114,8 @@ export class OpenFinanceComponent implements OnInit {
     amount: number;
     date: string;
     entryTypeId: string;
-  }>({ description: '', amount: 0, date: '', entryTypeId: '' });
+    categoryId: string;
+  }>({ description: '', amount: 0, date: '', entryTypeId: '', categoryId: '' });
 
   readonly entryTypes = [
     { id: '7522ac4d-8202-4178-8db5-a14791362375', label: 'Salário' },
@@ -217,6 +224,7 @@ export class OpenFinanceComponent implements OnInit {
 
   async ngOnInit() {
     await this.load();
+    this.categoryService.getAll().then(cats => this.categories.set(cats));
   }
 
   async load() {
@@ -426,7 +434,7 @@ export class OpenFinanceComponent implements OnInit {
     this.modalTx.set(tx);
     this.modalTab.set(tab);
     if (tab === 'create') {
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id });
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '' });
     }
     if (tab === 'link') {
       this._fetchLinkResults(tx);
@@ -446,7 +454,7 @@ export class OpenFinanceComponent implements OnInit {
       this._fetchLinkResults(tx);
     }
     if (tab === 'create' && !this.createForm().description) {
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id });
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '' });
     }
   }
 
@@ -572,7 +580,7 @@ export class OpenFinanceComponent implements OnInit {
 
   closeCreateModal() { this.closeModal(); }
 
-  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string }>) {
+  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string; categoryId: string }>) {
     this.createForm.update(f => ({ ...f, ...patch }));
   }
 
@@ -589,11 +597,12 @@ export class OpenFinanceComponent implements OnInit {
 
       // Build a "virtual" tx with edited values
       const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
+      const categoryId = form.categoryId || null;
 
       if (tx.credit_card_id) {
-        await this.createTransaction(edited, ownerId);
+        await this.createTransaction(edited, ownerId, categoryId);
       } else {
-        await this.createEntry(edited, ownerId, form.entryTypeId || null);
+        await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId);
       }
 
       await this.db.from('pluggy_transactions')
@@ -612,7 +621,7 @@ export class OpenFinanceComponent implements OnInit {
     }
   }
 
-  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null) {
+  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, categoryId: string | null = null) {
     const { error } = await this.db.from('entries').insert({
       owner_id:    ownerId,
       description: tx.description,
@@ -620,12 +629,13 @@ export class OpenFinanceComponent implements OnInit {
       date:        tx.date,
       account_id:  tx.account_id,
       type_id:     typeId,
+      category_id: categoryId,
       labels:      [],
     });
     if (error) throw new Error(error.message);
   }
 
-  private async createTransaction(tx: PluggyTx, ownerId: string) {
+  private async createTransaction(tx: PluggyTx, ownerId: string, categoryId: string | null = null) {
     const d = new Date(tx.date);
     const year = d.getFullYear(), month = d.getMonth() + 1;
 
@@ -656,6 +666,7 @@ export class OpenFinanceComponent implements OnInit {
       date:                tx.date,
       credit_card_id:      tx.credit_card_id,
       credit_card_bill_id: billId,
+      category_id:         categoryId,
       status:              'REALIZED',
       labels:              [],
     });
