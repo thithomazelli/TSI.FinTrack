@@ -4,6 +4,7 @@ const PLUGGY_CLIENT_ID     = Deno.env.get('MEUPLY_CLIENT_ID') ?? Deno.env.get('P
 const PLUGGY_CLIENT_SECRET = Deno.env.get('MEUPLY_CLIENT_SECRET') ?? Deno.env.get('PLUGGY_CLIENT_SECRET')!;
 const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const CRON_SECRET          = Deno.env.get('CRON_SECRET') ?? '';
 const PLUGGY_API           = 'https://api.pluggy.ai';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
@@ -270,6 +271,16 @@ Deno.serve(async (req) => {
   }
   try {
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+
+    // Auth: accept either a valid user JWT or a matching CRON_SECRET in body
+    const authHeader = req.headers.get('Authorization') ?? '';
+    const isCronCall = CRON_SECRET && body.cron_secret === CRON_SECRET;
+    const isUserCall = authHeader.startsWith('Bearer ');
+    if (!isCronCall && !isUserCall) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401, headers: { ...CORS, 'Content-Type': 'application/json' },
+      });
+    }
 
     // Diagnostic mode: ?diag=1
     if (new URL(req.url).searchParams.get('diag')) {
