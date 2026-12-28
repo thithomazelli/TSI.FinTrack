@@ -668,14 +668,10 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   overflow-y: auto;
 }
 
-// Fields inside the create tab use the global .field system
+// Fields inside the create tab — spacing handled by global .field + .field margins
 .create-fields {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-
-  // .fields-row is global but needs zero top-margin here
-  .fields-row { margin-top: 0; }
 }
 
 .create-dest {
