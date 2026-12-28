@@ -457,33 +457,45 @@ export class OpenFinanceComponent implements OnInit {
 
   async _loadOpenBills(creditCardId: string) {
     this.openBills.set([]);
+    // Fetch all bills for this card in the near window to know which months are taken (even if closed)
+    const now = new Date();
+    const windowStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2,'0')}-01`;
     const { data } = await this.db
       .from('credit_card_bills')
       .select('id, year, month, status')
       .eq('credit_card_id', creditCardId)
-      .in('status', ['OPEN', 'FUTURE'])
+      .gte('closing_date', windowStart)
       .order('year').order('month')
       .limit(12);
 
     const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     type BillOption = { id: string | null; year: number; month: number; label: string };
-    const existing: BillOption[] = (data ?? []).map((b: any) => ({
-      id: b.id as string,
-      year: b.year as number,
-      month: b.month as number,
-      label: `${MONTHS[b.month - 1]}/${b.year}`,
-    }));
 
-    // Add months that don't have a bill yet
-    const now = new Date();
+    const allFetched: any[] = data ?? [];
+    // Only OPEN/FUTURE bills are selectable options
+    const openBills: BillOption[] = allFetched
+      .filter((b: any) => b.status === 'OPEN' || b.status === 'FUTURE')
+      .map((b: any) => ({
+        id: b.id as string,
+        year: b.year as number,
+        month: b.month as number,
+        label: `${MONTHS[b.month - 1]}/${b.year}`,
+      }));
+
+    // Months that already have ANY bill (open or closed) — don't offer as "nova"
+    const takenMonths = new Set(allFetched.map((b: any) => `${b.year}-${b.month}`));
+
+    // Add future months that have no bill yet
     const extra: BillOption[] = [];
     for (let i = 0; i <= 5; i++) {
       const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
       const y = d.getFullYear(), m = d.getMonth() + 1;
-      if (!existing.find(b => b.year === y && b.month === m)) {
+      if (!takenMonths.has(`${y}-${m}`)) {
         extra.push({ id: null, year: y, month: m, label: `${MONTHS[m - 1]}/${y} (nova)` });
       }
     }
+
+    const existing = openBills;
 
     const all = [...existing, ...extra].sort((a, b) => a.year - b.year || a.month - b.month);
     this.openBills.set(all);
