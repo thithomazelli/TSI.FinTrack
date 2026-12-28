@@ -63,8 +63,8 @@
       <small>Clique em "Sincronizar" para buscar dados do banco</small>
     </div>
   } @else {
-    <div class="of-table-wrap">
-      <table class="of-table">
+    <div class="table-wrap">
+      <table>
         <thead>
           <tr>
             <th class="col-check"><input type="checkbox" [checked]="allSelectedOnPage()" (change)="toggleSelectAll()"></th>
@@ -104,7 +104,7 @@
                 <span class="tx-account">{{ group.account_name ?? group.card_name ?? '—' }}</span>
               </td>
               <td class="col-type">
-                <span class="tx-type-badge" [class.credit]="group.type === 'CREDIT'" [class.debit]="group.type === 'DEBIT'">
+                <span class="tipo-badge" [class.tipo-badge--entrada]="group.type === 'CREDIT'" [class.tipo-badge--saida]="group.type === 'DEBIT'">
                   {{ group.type === 'CREDIT' ? '↑ Entrada' : '↓ Saída' }}
                 </span>
               </td>
@@ -206,7 +206,7 @@
               </td>
               <td class="col-account"><span class="tx-account">{{ tx.account_name ?? tx.card_name ?? '—' }}</span></td>
               <td class="col-type">
-                <span class="tx-type-badge" [class.credit]="tx.type === 'CREDIT'" [class.debit]="tx.type === 'DEBIT'">
+                <span class="tipo-badge" [class.tipo-badge--entrada]="tx.type === 'CREDIT'" [class.tipo-badge--saida]="tx.type === 'DEBIT'">
                   {{ tx.type === 'CREDIT' ? '↑ Entrada' : '↓ Saída' }}
                 </span>
               </td>
