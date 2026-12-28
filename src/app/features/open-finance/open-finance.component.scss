@@ -611,6 +611,49 @@
   border-width: 2px;
 }
 
+/* ── Create modal – editable fields ── */
+.create-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.create-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.create-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.create-field-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.create-field-input {
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.15s;
+  width: 100%;
+  box-sizing: border-box;
+
+  &:focus { border-color: var(--accent); }
+  &[type="number"] { font-variant-numeric: tabular-nums; }
+}
+
 /* ── Create button ── */
 .action-btn.create {
   font-size: 1.1rem;

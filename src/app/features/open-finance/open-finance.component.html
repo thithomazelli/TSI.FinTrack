@@ -256,8 +256,9 @@
           <button class="link-close" (click)="closeCreateModal()">✕</button>
         </div>
 
+        <!-- Origin strip -->
         <div class="link-source">
-          <span class="link-source-label">Transação importada (Pluggy)</span>
+          <span class="link-source-label">Importado (Pluggy) — edite antes de criar</span>
           <div class="link-source-row">
             <span class="tx-date">{{ createTarget()!.date | date:'dd/MM/yy' }}</span>
             <span class="link-source-desc">{{ createTarget()!.description }}</span>
@@ -268,31 +269,60 @@
         </div>
 
         <div class="create-body">
-          <!-- Destination info -->
+
+          <!-- Editable fields -->
+          <div class="create-fields">
+            <div class="create-field">
+              <label class="create-field-label">Descrição</label>
+              <input class="create-field-input"
+                     type="text"
+                     [value]="createForm().description"
+                     (input)="patchCreateForm({ description: $any($event.target).value })">
+            </div>
+            <div class="create-field-row">
+              <div class="create-field">
+                <label class="create-field-label">Valor (R$)</label>
+                <input class="create-field-input"
+                       type="number"
+                       step="0.01"
+                       min="0"
+                       [value]="createForm().amount"
+                       (input)="patchCreateForm({ amount: +$any($event.target).value })">
+              </div>
+              <div class="create-field">
+                <label class="create-field-label">Data</label>
+                <input class="create-field-input"
+                       type="date"
+                       [value]="createForm().date"
+                       (input)="patchCreateForm({ date: $any($event.target).value })">
+              </div>
+            </div>
+          </div>
+
+          <!-- Destination badge -->
           <div class="create-dest">
             @if (createTarget()!.credit_card_id) {
               <div class="create-dest-info">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-                Será criado em <strong>Transações do cartão</strong> ({{ createTarget()!.card_name }})
-                <span class="create-dest-hint">Fatura de {{ createTarget()!.date | date:'MM/yyyy' }} será encontrada ou criada automaticamente.</span>
+                Destino: <strong>Transações do cartão</strong> ({{ createTarget()!.card_name }})
+                <span class="create-dest-hint">Fatura do mês {{ createForm().date | date:'MM/yyyy' }} será encontrada ou criada automaticamente.</span>
               </div>
             } @else if (createTarget()!.type === 'DEBIT') {
               <div class="create-dest-info">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                Será criado como <strong>gasto em conta</strong> ({{ createTarget()!.account_name }})
+                Destino: <strong>Despesa em conta</strong> ({{ createTarget()!.account_name }})
               </div>
             } @else {
-              <!-- Account credit — pick entry type -->
               <div class="create-dest-info">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-                Entrada em conta ({{ createTarget()!.account_name }}) — qual o tipo?
+                Destino: <strong>Entrada em conta</strong> ({{ createTarget()!.account_name }}) — selecione o tipo:
               </div>
               <div class="create-type-grid">
                 @for (et of entryTypes; track et.id) {
-                  <label class="create-type-opt" [class.selected]="selectedEntryTypeId() === et.id">
+                  <label class="create-type-opt" [class.selected]="createForm().entryTypeId === et.id">
                     <input type="radio" name="entryType" [value]="et.id"
-                      [checked]="selectedEntryTypeId() === et.id"
-                      (change)="selectedEntryTypeId.set(et.id)">
+                      [checked]="createForm().entryTypeId === et.id"
+                      (change)="patchCreateForm({ entryTypeId: et.id })">
                     {{ et.label }}
                   </label>
                 }
@@ -302,7 +332,7 @@
 
           <div class="create-actions">
             <button class="btn btn-ghost btn-sm" (click)="closeCreateModal()" [disabled]="createLoading()">Cancelar</button>
-            <button class="btn btn-primary btn-sm" (click)="createLancamento(createTarget()!, selectedEntryTypeId())" [disabled]="createLoading()">
+            <button class="btn btn-primary btn-sm" (click)="createLancamento(createTarget()!)" [disabled]="createLoading()">
               @if (createLoading()) { <span class="spin-icon">⟳</span> Criando… } @else { Criar lançamento }
             </button>
           </div>

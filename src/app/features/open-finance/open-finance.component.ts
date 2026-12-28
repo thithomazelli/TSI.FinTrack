@@ -101,13 +101,21 @@ export class OpenFinanceComponent implements OnInit {
   // Create modal state
   readonly createTarget   = signal<PluggyTx | null>(null);
   readonly createLoading  = signal(false);
-  // For account credit → user picks entry type
+  // Editable fields in create modal
+  readonly createForm = signal<{
+    description: string;
+    amount: number;
+    date: string;
+    entryTypeId: string;
+  }>({ description: '', amount: 0, date: '', entryTypeId: '' });
+
   readonly entryTypes = [
     { id: '7522ac4d-8202-4178-8db5-a14791362375', label: 'Salário' },
     { id: '453e11f8-260e-4212-aac0-cf72949ce09d', label: 'Reembolso' },
     { id: '6b2ca237-b9bb-4658-ba28-fff1da0ead6e', label: 'Transferência' },
     { id: 'd294abe3-7697-4692-b50d-2ba321f907cb', label: 'Outro' },
   ];
+  // kept for compatibility but form.entryTypeId is used now
   readonly selectedEntryTypeId = signal<string>(this.entryTypes[0].id);
 
   readonly tabs: { key: TabKey; label: string }[] = [
@@ -480,19 +488,28 @@ export class OpenFinanceComponent implements OnInit {
     const tx = this.linkTarget();
     if (!tx) return;
     try {
+      // Link in staging table
       await this.db.from('pluggy_transactions').update({
-        status: 'MATCHED',
+        status:           'CONFIRMED',
         matched_tx_id:    match.kind === 'tx'    ? match.id : null,
         matched_entry_id: match.kind === 'entry' ? match.id : null,
       }).eq('id', tx.id);
+
+      // Update amount of the existing FinTrack record to match Pluggy value
+      if (match.kind === 'tx') {
+        await this.db.from('transactions').update({ amount: tx.amount }).eq('id', match.id);
+      } else {
+        await this.db.from('entries').update({ amount: tx.amount }).eq('id', match.id);
+      }
+
       this.allTxs.update(list =>
         list.map(t => t.id === tx.id
-          ? { ...t, status: 'MATCHED' as const,
+          ? { ...t, status: 'CONFIRMED' as const,
               matched_tx_id:    match.kind === 'tx'    ? match.id : null,
               matched_entry_id: match.kind === 'entry' ? match.id : null }
           : t)
       );
-      this.toast.success('Vínculo criado!');
+      this.toast.success('Vínculo criado e valor atualizado!');
       this.closeLinkModal();
     } catch {
       this.toast.error('Erro ao vincular');
@@ -501,29 +518,40 @@ export class OpenFinanceComponent implements OnInit {
 
   openCreateModal(tx: PluggyTx) {
     this.createTarget.set(tx);
-    // For account credit, reset type selector to first option
-    this.selectedEntryTypeId.set(this.entryTypes[0].id);
+    this.createForm.set({
+      description: tx.description,
+      amount:      tx.amount,
+      date:        tx.date,
+      entryTypeId: this.entryTypes[0].id,
+    });
   }
 
   closeCreateModal() { this.createTarget.set(null); }
+
+  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string }>) {
+    this.createForm.update(f => ({ ...f, ...patch }));
+  }
 
   needsEntryTypeSelect(tx: PluggyTx): boolean {
     return !!tx.account_id && tx.type === 'CREDIT';
   }
 
-  async createLancamento(tx: PluggyTx, entryTypeId?: string) {
+  async createLancamento(tx: PluggyTx) {
+    const form = this.createForm();
     this.createLoading.set(true);
     try {
       const ownerId = (await this.db.auth.getUser()).data.user?.id;
       if (!ownerId) throw new Error('Usuário não autenticado');
 
+      // Build a "virtual" tx with edited values
+      const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
+
       if (tx.credit_card_id) {
-        await this.createTransaction(tx, ownerId);
+        await this.createTransaction(edited, ownerId);
       } else {
-        await this.createEntry(tx, ownerId, entryTypeId ?? null);
+        await this.createEntry(edited, ownerId, form.entryTypeId || null);
       }
 
-      // Mark as CONFIRMED in pluggy_transactions
       await this.db.from('pluggy_transactions')
         .update({ status: 'CONFIRMED' })
         .eq('id', tx.id);
@@ -554,7 +582,6 @@ export class OpenFinanceComponent implements OnInit {
   }
 
   private async createTransaction(tx: PluggyTx, ownerId: string) {
-    // Find or create credit_card_bill for this card + month
     const d = new Date(tx.date);
     const year = d.getFullYear(), month = d.getMonth() + 1;
 
@@ -579,14 +606,14 @@ export class OpenFinanceComponent implements OnInit {
     }
 
     const { error } = await this.db.from('transactions').insert({
-      owner_id:           ownerId,
-      description:        tx.description,
-      amount:             tx.amount,
-      date:               tx.date,
-      credit_card_id:     tx.credit_card_id,
+      owner_id:            ownerId,
+      description:         tx.description,
+      amount:              tx.amount,
+      date:                tx.date,
+      credit_card_id:      tx.credit_card_id,
       credit_card_bill_id: billId,
-      status:             'REALIZED',
-      labels:             [],
+      status:              'REALIZED',
+      labels:              [],
     });
     if (error) throw new Error(error.message);
   }
