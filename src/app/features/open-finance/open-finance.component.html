@@ -349,31 +349,33 @@
             <table class="link-table">
               <thead>
                 <tr>
-                  <th>Data</th>
-                  <th>Descrição</th>
-                  <th>Origem</th>
-                  <th class="right">Valor</th>
-                  <th class="right">Δ valor</th>
-                  <th class="right">Δ dias</th>
-                  <th></th>
+                  <th class="col-link-date">Data</th>
+                  <th class="col-link-desc">Descrição</th>
+                  <th class="col-link-origin">Origem</th>
+                  <th class="col-link-amt right">Valor</th>
+                  <th class="col-link-damt right">Δ valor</th>
+                  <th class="col-link-ddays right">Δ dias</th>
+                  <th class="col-link-action"></th>
                 </tr>
               </thead>
               <tbody>
                 @for (m of linkResults(); track m.id) {
                   <tr class="link-row" [class.exact]="m.amountDiff < 1">
-                    <td>{{ m.date | date:'dd/MM/yy' }}</td>
-                    <td class="link-desc">{{ m.description }}</td>
-                    <td>
+                    <td class="col-link-date">{{ m.date | date:'dd/MM/yy' }}</td>
+                    <td class="col-link-desc">
+                      <span class="link-desc" [title]="m.description">{{ m.description }}</span>
+                    </td>
+                    <td class="col-link-origin">
                       <span class="link-kind" [class.tx]="m.kind === 'tx'" [class.entry]="m.kind === 'entry'">
                         {{ m.kind === 'tx' ? 'Transação' : 'Lançamento' }}
                       </span>
                     </td>
-                    <td class="right amount-col">{{ m.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
-                    <td class="right diff-col" [class.diff-ok]="m.amountDiff < 5">
+                    <td class="col-link-amt right amount-col">{{ m.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
+                    <td class="col-link-damt right diff-col" [class.diff-ok]="m.amountDiff < 5">
                       {{ m.amountDiff < 0.1 ? '—' : (m.amountDiff | number:'1.1-1') + '%' }}
                     </td>
-                    <td class="right diff-col" [class.diff-ok]="m.dateDiff <= 1">{{ m.dateDiff | number:'1.0-0' }}d</td>
-                    <td>
+                    <td class="col-link-ddays right diff-col" [class.diff-ok]="m.dateDiff <= 1">{{ m.dateDiff | number:'1.0-0' }}d</td>
+                    <td class="col-link-action" style="text-align:right">
                       <button class="btn btn-primary btn-xs" (click)="confirmLink(m)">Vincular</button>
                     </td>
                   </tr>

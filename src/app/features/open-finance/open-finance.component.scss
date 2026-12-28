@@ -221,13 +221,13 @@
 
 /* Col widths */
 .col-check   { width: 36px; }
-.col-date    { width: 85px; }
+.col-date    { width: 85px; white-space: nowrap; }
 .col-desc    { min-width: 200px; }
 .col-account { width: 140px; }
-.col-type    { width: 100px; }
-.col-amount  { width: 120px; text-align: right; }
-.col-status  { width: 130px; }
-.col-actions { width: 80px; text-align: center; }
+.col-type    { width: 100px; white-space: nowrap; }
+.col-amount  { width: 120px; text-align: right; white-space: nowrap; }
+.col-status  { width: 130px; white-space: nowrap; }
+.col-actions { width: 140px; white-space: nowrap; text-align: right; padding-right: 0.75rem !important; }
 
 /* Cells */
 .tx-date { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 0.8rem; }
@@ -315,9 +315,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
 
-  & + & { margin-left: 4px; }
+  & + & { margin-left: 3px; }
 
   &.confirm:hover {
     background: color-mix(in srgb, #22c55e 15%, transparent);
@@ -457,7 +458,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   width: 100%;
-  max-width: 760px;
+  max-width: 860px;
   max-height: 85vh;
   display: flex;
   flex-direction: column;
@@ -547,16 +548,26 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 0.84rem;
+  table-layout: fixed;
 
   th {
     text-align: left;
     color: var(--text-secondary);
     font-weight: 600;
     font-size: 0.75rem;
-    padding: 0.4rem 0.5rem;
+    padding: 0.4rem 0.75rem;
     border-bottom: 1px solid var(--border);
+    white-space: nowrap;
     &.right { text-align: right; }
   }
+
+  th.col-link-date   { width: 86px; }
+  th.col-link-desc   { /* flex */ }
+  th.col-link-origin { width: 90px; }
+  th.col-link-amt    { width: 100px; text-align: right; }
+  th.col-link-damt   { width: 70px; text-align: right; }
+  th.col-link-ddays  { width: 60px; text-align: right; }
+  th.col-link-action { width: 72px; text-align: right; }
 }
 
 .link-row {
@@ -566,11 +577,12 @@
 
   &.exact { background: color-mix(in srgb, #22c55e 5%, transparent); }
 
-  td { padding: 0.55rem 0.5rem; vertical-align: middle; }
+  td { padding: 0.55rem 0.75rem; vertical-align: middle; white-space: nowrap; }
+  td.col-link-desc { white-space: normal; }
 }
 
 .link-desc {
-  max-width: 220px;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
