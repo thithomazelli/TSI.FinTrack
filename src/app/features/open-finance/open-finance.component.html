@@ -129,10 +129,10 @@
               </td>
               <td class="col-actions">
                 @if (group.status !== 'CONFIRMED' && group.status !== 'IGNORED') {
-                  <button class="action-btn confirm" title="Confirmar grupo" (click)="confirmGroup(group)">✓</button>
-                  <button class="action-btn ignore"  title="Ignorar grupo"  (click)="ignoreGroup(group)">✕</button>
+                  <button class="action-btn confirm" (click)="confirmGroup(group)">✓ Confirmar</button>
+                  <button class="action-btn ignore"  (click)="ignoreGroup(group)">✕ Ignorar</button>
                 } @else {
-                  <button class="action-btn restore" title="Restaurar grupo" (click)="setStatus(group.ids, 'PENDING')">↩</button>
+                  <button class="action-btn restore" (click)="setStatus(group.ids, 'PENDING')">↩ Restaurar</button>
                 }
               </td>
             </tr>
@@ -171,10 +171,10 @@
                     @if (actionLoading().has(tx.id)) {
                       <span class="spin-icon small">⟳</span>
                     } @else if (tx.status === 'PENDING' || tx.status === 'MATCHED') {
-                      <button class="action-btn confirm" (click)="confirmOne(tx.id)">✓</button>
-                      <button class="action-btn ignore"  (click)="ignoreOne(tx.id)">✕</button>
+                      <button class="action-btn confirm" (click)="confirmOne(tx.id)">✓ Confirmar</button>
+                      <button class="action-btn ignore"  (click)="ignoreOne(tx.id)">✕ Ignorar</button>
                     } @else {
-                      <button class="action-btn restore" (click)="restoreOne(tx.id)">↩</button>
+                      <button class="action-btn restore" (click)="restoreOne(tx.id)">↩ Restaurar</button>
                     }
                   </td>
                 </tr>
@@ -229,12 +229,12 @@
                 @if (actionLoading().has(tx.id)) {
                   <span class="spin-icon small">⟳</span>
                 } @else if (tx.status === 'PENDING' || tx.status === 'MATCHED') {
-                  <button class="action-btn link"    title="Vincular a existente" (click)="openLinkModal(tx)">⇄</button>
-                  <button class="action-btn create"  title="Criar lançamento"    (click)="openCreateModal(tx)">+</button>
-                  <button class="action-btn confirm" title="Confirmar (sem criar)" (click)="confirmOne(tx.id)">✓</button>
-                  <button class="action-btn ignore"  title="Ignorar"             (click)="ignoreOne(tx.id)">✕</button>
+                  <button class="action-btn link"    (click)="openLinkModal(tx)">⇄ Vincular</button>
+                  <button class="action-btn create"  (click)="openCreateModal(tx)">+ Criar</button>
+                  <button class="action-btn confirm" (click)="confirmOne(tx.id)">✓ Ok</button>
+                  <button class="action-btn ignore"  (click)="ignoreOne(tx.id)">✕</button>
                 } @else {
-                  <button class="action-btn restore" title="Restaurar" (click)="restoreOne(tx.id)">↩</button>
+                  <button class="action-btn restore" (click)="restoreOne(tx.id)">↩ Restaurar</button>
                 }
               </td>
             </tr>

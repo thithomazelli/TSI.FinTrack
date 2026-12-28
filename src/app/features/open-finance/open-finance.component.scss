@@ -211,7 +211,7 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
 .col-type    { width: 100px; white-space: nowrap; }
 .col-amount  { width: 120px; text-align: right; white-space: nowrap; }
 .col-status  { width: 130px; white-space: nowrap; }
-.col-actions { width: 140px; white-space: nowrap; text-align: right; padding-right: 0.75rem !important; }
+.col-actions { width: 220px; white-space: nowrap; text-align: right; padding-right: 0.75rem !important; }
 
 /* Cells */
 .tx-date {
@@ -266,7 +266,7 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   font-size: 0.88rem;
 
   &.credit { color: #16a34a; }
-  &.debit  { color: var(--color-text); }
+  &.debit  { color: #dc2626; }
 }
 
 .status-pill {
@@ -287,24 +287,27 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
 
 /* Action buttons */
 .action-btn {
-  width: 28px;
   height: 28px;
+  padding: 0 0.55rem;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--color-border);
   background: var(--color-surface-2);
   cursor: pointer;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.3rem;
   flex-shrink: 0;
+  white-space: nowrap;
   color: var(--color-text-2);
   transition: background 0.12s, border-color 0.12s, color 0.12s;
 
   & + & { margin-left: 3px; }
 
   &.link:hover    { background: color-mix(in srgb, #6366f1 15%, transparent); border-color: #6366f1; color: #4f46e5; }
-  &.create:hover  { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; color: #16a34a; font-size: 1rem; font-weight: 700; }
+  &.create:hover  { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; color: #16a34a; }
   &.confirm:hover { background: color-mix(in srgb, #22c55e 15%, transparent); border-color: #22c55e; color: #16a34a; }
   &.ignore:hover  { background: color-mix(in srgb, #ef4444 12%, transparent); border-color: #ef4444; color: #dc2626; }
   &.restore:hover { background: color-mix(in srgb, var(--color-accent) 12%, transparent); border-color: var(--color-accent); color: var(--color-accent); }
