@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { CurrencyPipe, DatePipe, DecimalPipe, NgClass, SlicePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { SupabaseService } from '../../core/services/supabase.service';
 import { ToastService } from '../../shared/services/toast.service';
@@ -82,6 +83,7 @@ export class OpenFinanceComponent implements OnInit {
   private readonly supa            = inject(SupabaseService);
   private readonly toast           = inject(ToastService);
   private readonly categoryService = inject(CategoryService);
+  private readonly router          = inject(Router);
   private get db() { return this.supa.client; }
 
   readonly categories = signal<Category[]>([]);
@@ -121,6 +123,14 @@ export class OpenFinanceComponent implements OnInit {
 
   // Available open bills for the selected card (id=null means bill doesn't exist yet)
   readonly openBills = signal<{ id: string | null; year: number; month: number; label: string }[]>([]);
+
+  // Sibling installments from Pluggy for the current installment transaction
+  readonly siblingInstallments = signal<{ id: string; installmentNumber: number; description: string; amount: number; date: string; selected: boolean }[]>([]);
+  readonly siblingInstallmentsLoading = signal(false);
+
+  // Linked FinTrack record for CONFIRMED transactions (shown in Detalhes tab)
+  readonly linkedRecord = signal<{ kind: 'tx' | 'entry'; id: string; description: string; amount: number; date: string; account?: string; creditCard?: string; category?: string } | null>(null);
+  readonly linkedRecordLoading = signal(false);
 
 
   readonly entryTypes = [
@@ -439,10 +449,16 @@ export class OpenFinanceComponent implements OnInit {
   openModal(tx: PluggyTx, tab: 'details' | 'link' | 'create' = 'details') {
     this.modalTx.set(tx);
     this.modalTab.set(tab);
+    if (tx.status === 'CONFIRMED') {
+      this._loadLinkedRecord(tx);
+    }
     if (tab === 'create') {
       const now = new Date();
       this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
-      if (tx.credit_card_id) this._loadOpenBills(tx.credit_card_id);
+      if (tx.credit_card_id) {
+        this._loadOpenBills(tx.credit_card_id);
+        if ((tx.installment_total ?? 1) > 1) this._loadSiblingInstallments(tx);
+      }
     }
     if (tab === 'link') {
       this._fetchLinkResults(tx);
@@ -453,6 +469,8 @@ export class OpenFinanceComponent implements OnInit {
     this.modalTx.set(null);
     this.linkResults.set([]);
     this.openBills.set([]);
+    this.siblingInstallments.set([]);
+    this.linkedRecord.set(null);
   }
 
   async _loadOpenBills(creditCardId: string) {
@@ -508,6 +526,84 @@ export class OpenFinanceComponent implements OnInit {
     }
   }
 
+  async _loadLinkedRecord(tx: PluggyTx) {
+    this.linkedRecord.set(null);
+    if (!tx.matched_tx_id && !tx.matched_entry_id) return;
+    this.linkedRecordLoading.set(true);
+    try {
+      if (tx.matched_tx_id) {
+        const { data } = await this.db
+          .from('transactions')
+          .select('id, description, amount, date, account_id, credit_card_id, category_id, accounts(name), credit_cards(name), categories(name)')
+          .eq('id', tx.matched_tx_id)
+          .maybeSingle();
+        if (data) this.linkedRecord.set({
+          kind: 'tx', id: data.id,
+          description: data.description,
+          amount: data.amount,
+          date: data.date,
+          account: (data.accounts as any)?.name,
+          creditCard: (data.credit_cards as any)?.name,
+          category: (data.categories as any)?.name,
+        });
+      } else if (tx.matched_entry_id) {
+        const { data } = await this.db
+          .from('entries')
+          .select('id, description, amount, date, account_id, accounts(name)')
+          .eq('id', tx.matched_entry_id)
+          .maybeSingle();
+        if (data) this.linkedRecord.set({
+          kind: 'entry', id: data.id,
+          description: data.description,
+          amount: data.amount,
+          date: data.date,
+          account: (data.accounts as any)?.name,
+        });
+      }
+    } finally {
+      this.linkedRecordLoading.set(false);
+    }
+  }
+
+  goToMovimentos() {
+    this.closeModal();
+    this.router.navigate(['/movimentos']);
+  }
+
+  toggleSibling(id: string) {
+    this.siblingInstallments.update(list =>
+      list.map(s => s.id === id ? { ...s, selected: !s.selected } : s)
+    );
+  }
+
+  async _loadSiblingInstallments(tx: PluggyTx) {
+    this.siblingInstallmentsLoading.set(true);
+    try {
+      const { data } = await this.db
+        .from('pluggy_transactions')
+        .select('id, installment_number, description, amount, date')
+        .eq('credit_card_id', tx.credit_card_id)
+        .eq('installment_total', tx.installment_total)
+        .eq('amount', tx.amount)
+        .neq('id', tx.id)
+        .in('status', ['PENDING', 'MATCHED'])
+        .order('installment_number', { ascending: true });
+
+      this.siblingInstallments.set(
+        (data ?? []).map((r: any) => ({
+          id: r.id,
+          installmentNumber: r.installment_number ?? 0,
+          description: r.description,
+          amount: r.amount,
+          date: r.date,
+          selected: true,
+        }))
+      );
+    } finally {
+      this.siblingInstallmentsLoading.set(false);
+    }
+  }
+
   switchModalTab(tab: 'details' | 'link' | 'create') {
     const tx = this.modalTx();
     if (!tx) return;
@@ -518,7 +614,11 @@ export class OpenFinanceComponent implements OnInit {
     if (tab === 'create') {
       const now = new Date();
       this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
-      if (tx.credit_card_id) this._loadOpenBills(tx.credit_card_id);
+      if (tx.credit_card_id) {
+        this._loadOpenBills(tx.credit_card_id);
+        this.siblingInstallments.set([]);
+        if ((tx.installment_total ?? 1) > 1) this._loadSiblingInstallments(tx);
+      }
     }
   }
 
@@ -692,34 +792,22 @@ export class OpenFinanceComponent implements OnInit {
           list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
         );
 
-        // Auto-confirm sibling Pluggy installments (parcelas 2+)
-        if (totalInstallments > 1) {
-          const { data: siblings } = await this.db
-            .from('pluggy_transactions')
-            .select('id, installment_number')
-            .eq('credit_card_id', tx.credit_card_id)
-            .eq('installment_total', totalInstallments)
-            .eq('amount', tx.amount)
-            .neq('id', tx.id)
-            .in('status', ['PENDING', 'MATCHED']);
-
-          if (siblings) {
-            for (const sib of siblings) {
-              const sibInstNum: number = sib.installment_number ?? 0;
-              const fintrackTxId = createdTxIds[sibInstNum - 1];
-              if (fintrackTxId) {
-                await this.db.from('pluggy_transactions').update({
-                  status: 'CONFIRMED',
-                  matched_tx_id: fintrackTxId,
-                }).eq('id', sib.id);
-              }
+        // Auto-confirm selected sibling Pluggy installments
+        const selectedSiblings = this.siblingInstallments().filter(s => s.selected);
+        if (selectedSiblings.length > 0) {
+          for (const sib of selectedSiblings) {
+            const fintrackTxId = createdTxIds[sib.installmentNumber - 1];
+            if (fintrackTxId) {
+              await this.db.from('pluggy_transactions').update({
+                status: 'CONFIRMED',
+                matched_tx_id: fintrackTxId,
+              }).eq('id', sib.id);
             }
-            // Update local list for siblings
-            const sibIds = new Set(siblings.map(s => s.id));
-            this.allTxs.update(list =>
-              list.map(t => sibIds.has(t.id) ? { ...t, status: 'CONFIRMED' as const } : t)
-            );
           }
+          const sibIds = new Set(selectedSiblings.map(s => s.id));
+          this.allTxs.update(list =>
+            list.map(t => sibIds.has(t.id) ? { ...t, status: 'CONFIRMED' as const } : t)
+          );
         }
       } else {
         const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };

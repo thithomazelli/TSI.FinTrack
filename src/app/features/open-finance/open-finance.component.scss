@@ -704,6 +704,72 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   margin-top: 0.1rem;
 }
 
+// Sibling installments table
+.siblings-section {
+  margin-top: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.siblings-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-2);
+  padding: 0.5rem 0.75rem;
+  background: var(--color-surface-2);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.siblings-loading { font-weight: 400; color: var(--color-text-2); font-style: italic; }
+.siblings-empty { font-size: 0.78rem; color: var(--color-text-2); padding: 0.5rem 0.75rem; margin: 0; }
+.siblings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  th, td { padding: 0.4rem 0.75rem; text-align: left; border-top: 1px solid var(--color-border); }
+  th { font-weight: 600; color: var(--color-text-2); font-size: 0.72rem; border-top: none; }
+  .text-right { text-align: right; }
+  input[type="checkbox"] { cursor: pointer; }
+}
+.siblings-row--current { background: color-mix(in srgb, var(--color-accent) 6%, transparent); font-weight: 500; }
+.siblings-row--unchecked { opacity: 0.45; }
+
+// Confirmed linked record details
+.confirmed-link {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+.confirmed-link-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.5rem;
+}
+.confirmed-link-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: 0.85rem; padding: 0.2rem 0; }
+.confirmed-link-label { color: var(--color-text-2); flex-shrink: 0; }
+.confirmed-link-value { font-weight: 500; text-align: right; }
+.confirmed-link-actions { margin-top: 0.6rem; display: flex; gap: 0.5rem; }
+.confirmed-link-btn {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-accent);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  &:hover { background: var(--color-surface-2); }
+}
+
 .create-type-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

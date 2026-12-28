@@ -316,6 +316,56 @@
                 <button class="btn btn-ghost btn-sm" (click)="ignoreOne(modalTx()!.id); closeModal()">✕ Ignorar</button>
               </div>
             }
+
+            <!-- Linked FinTrack record (shown for CONFIRMED) -->
+            @if (modalTx()!.status === 'CONFIRMED') {
+              <div class="confirmed-link">
+                <div class="confirmed-link-title">Lançamento vinculado em Movimentos</div>
+                @if (linkedRecordLoading()) {
+                  <span style="font-size:0.8rem;color:var(--color-text-2)">Carregando…</span>
+                } @else if (linkedRecord()) {
+                  <div class="confirmed-link-row">
+                    <span class="confirmed-link-label">Descrição</span>
+                    <span class="confirmed-link-value">{{ linkedRecord()!.description }}</span>
+                  </div>
+                  <div class="confirmed-link-row">
+                    <span class="confirmed-link-label">Valor</span>
+                    <span class="confirmed-link-value" [class.debit]="linkedRecord()!.amount < 0" [class.credit]="linkedRecord()!.amount > 0">
+                      {{ linkedRecord()!.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}
+                    </span>
+                  </div>
+                  <div class="confirmed-link-row">
+                    <span class="confirmed-link-label">Data</span>
+                    <span class="confirmed-link-value">{{ linkedRecord()!.date | date:'dd/MM/yyyy' }}</span>
+                  </div>
+                  @if (linkedRecord()!.creditCard) {
+                    <div class="confirmed-link-row">
+                      <span class="confirmed-link-label">Cartão</span>
+                      <span class="confirmed-link-value">{{ linkedRecord()!.creditCard }}</span>
+                    </div>
+                  } @else if (linkedRecord()!.account) {
+                    <div class="confirmed-link-row">
+                      <span class="confirmed-link-label">Conta</span>
+                      <span class="confirmed-link-value">{{ linkedRecord()!.account }}</span>
+                    </div>
+                  }
+                  @if (linkedRecord()!.category) {
+                    <div class="confirmed-link-row">
+                      <span class="confirmed-link-label">Categoria</span>
+                      <span class="confirmed-link-value">{{ linkedRecord()!.category }}</span>
+                    </div>
+                  }
+                  <div class="confirmed-link-actions">
+                    <button class="confirmed-link-btn" (click)="goToMovimentos()">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                      Ver em Movimentos
+                    </button>
+                  </div>
+                } @else {
+                  <span style="font-size:0.8rem;color:var(--color-text-2)">Lançamento não encontrado (pode ter sido excluído).</span>
+                }
+              </div>
+            }
           </div>
         }
 
@@ -435,6 +485,51 @@
                     </div>
                   }
                 </div>
+
+                <!-- Sibling installments table -->
+                @if ((modalTx()!.installment_total ?? 1) > 1) {
+                  <div class="siblings-section">
+                    <div class="siblings-title">
+                      Parcelas encontradas no Open Finance
+                      @if (siblingInstallmentsLoading()) {
+                        <span class="siblings-loading">carregando…</span>
+                      }
+                    </div>
+                    @if (!siblingInstallmentsLoading()) {
+                      @if (siblingInstallments().length === 0) {
+                        <p class="siblings-empty">Nenhuma parcela irmã encontrada no Open Finance para confirmar automaticamente.</p>
+                      } @else {
+                        <table class="siblings-table">
+                          <thead>
+                            <tr>
+                              <th></th>
+                              <th>Parcela</th>
+                              <th>Data</th>
+                              <th class="text-right">Valor</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <!-- Current (clicked) installment — always confirmed, no checkbox -->
+                            <tr class="siblings-row siblings-row--current">
+                              <td><input type="checkbox" checked disabled /></td>
+                              <td>{{ modalTx()!.installment_number }}/{{ modalTx()!.installment_total }}</td>
+                              <td>{{ modalTx()!.date | date:'dd/MM/yy' }}</td>
+                              <td class="text-right">R$ {{ modalTx()!.amount | number:'1.2-2' }}</td>
+                            </tr>
+                            @for (sib of siblingInstallments(); track sib.id) {
+                              <tr class="siblings-row" [class.siblings-row--unchecked]="!sib.selected">
+                                <td><input type="checkbox" [checked]="sib.selected" (change)="toggleSibling(sib.id)" /></td>
+                                <td>{{ sib.installmentNumber }}/{{ modalTx()!.installment_total }}</td>
+                                <td>{{ sib.date | date:'dd/MM/yy' }}</td>
+                                <td class="text-right">R$ {{ sib.amount | number:'1.2-2' }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      }
+                    }
+                  </div>
+                }
               } @else if (modalTx()!.type === 'DEBIT') {
                 <div class="create-dest-info">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
