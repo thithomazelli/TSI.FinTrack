@@ -375,18 +375,18 @@
         @if (modalTab() === 'create') {
           <div class="create-body">
             <div class="create-fields">
-              <div class="create-field">
-                <label class="create-field-label">Descrição</label>
-                <input class="create-field-input" type="text"
+              <div class="field">
+                <input class="field-input" type="text" placeholder=" "
                        [value]="createForm().description"
                        (input)="patchCreateForm({ description: $any($event.target).value })">
+                <label class="field-label">Descrição</label>
               </div>
-              <div class="create-field-row">
-                <div class="create-field">
-                  <label class="create-field-label">Valor (R$)</label>
-                  <input class="create-field-input" type="text" inputmode="numeric" tsiCurrencyMask
+              <div class="fields-row">
+                <div class="field">
+                  <input class="field-input" type="text" inputmode="numeric" placeholder=" " tsiCurrencyMask
                          [ngModel]="createForm().amount"
                          (ngModelChange)="patchCreateForm({ amount: $event })">
+                  <label class="field-label">Valor (R$)</label>
                 </div>
                 <div class="field field--date">
                   <input class="field-input" type="date" placeholder=" "
@@ -395,16 +395,16 @@
                   <label class="field-label">Data</label>
                 </div>
               </div>
-              <div class="create-field">
-                <label class="create-field-label">Categoria</label>
-                <select class="create-field-input"
+              <div class="field">
+                <select class="field-input"
                         [ngModel]="createForm().categoryId"
                         (ngModelChange)="patchCreateForm({ categoryId: $event })">
-                  <option value="">— Sem categoria —</option>
+                  <option value=""> </option>
                   @for (cat of categories(); track cat.id) {
                     <option [value]="cat.id">{{ cat.name }}</option>
                   }
                 </select>
+                <label class="field-label">Categoria</label>
               </div>
             </div>
 
@@ -414,23 +414,23 @@
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                   Destino: <strong>Transações do cartão</strong> ({{ modalTx()!.card_name }})
                 </div>
-                <div class="create-field" style="margin-top:0.75rem">
-                  <label class="create-field-label">Fatura</label>
+                <div class="field" style="margin-top:0.5rem">
                   @if (openBills().length === 0) {
-                    <div class="create-field-hint">Carregando faturas…</div>
+                    <input class="field-input" disabled placeholder=" " value="Carregando…">
                   } @else {
-                    <select class="create-field-input"
+                    <select class="field-input"
                             [ngModel]="createForm().billYear + '-' + createForm().billMonth"
                             (ngModelChange)="patchCreateForm({ billYear: +$event.split('-')[0], billMonth: +$event.split('-')[1] })">
                       @for (b of openBills(); track b.year + '-' + b.month) {
                         <option [value]="b.year + '-' + b.month">{{ b.label }}</option>
                       }
                     </select>
-                    @if ((modalTx()!.installment_total ?? 1) > 1) {
-                      <div class="create-dest-hint">
-                        {{ modalTx()!.installment_total }}x — parcelas seguintes serão lançadas automaticamente nos meses consecutivos.
-                      </div>
-                    }
+                  }
+                  <label class="field-label">Fatura</label>
+                  @if ((modalTx()!.installment_total ?? 1) > 1) {
+                    <div class="create-dest-hint" style="margin-top:0.3rem">
+                      {{ modalTx()!.installment_total }}x — parcelas seguintes lançadas nos meses consecutivos.
+                    </div>
                   }
                 </div>
               } @else if (modalTx()!.type === 'DEBIT') {
