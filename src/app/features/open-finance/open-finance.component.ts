@@ -515,7 +515,7 @@ export class OpenFinanceComponent implements OnInit {
     if (tab === 'link' && this.linkResults().length === 0 && !this.linkLoading()) {
       this._fetchLinkResults(tx);
     }
-    if (tab === 'create' && !this.createForm().description) {
+    if (tab === 'create') {
       const now = new Date();
       this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
       if (tx.credit_card_id) this._loadOpenBills(tx.credit_card_id);
