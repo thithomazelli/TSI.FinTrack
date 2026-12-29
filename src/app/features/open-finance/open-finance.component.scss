@@ -547,6 +547,12 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   flex-shrink: 0;
 }
 
+.link-source-bill {
+  font-weight: 400;
+  color: var(--color-accent);
+  margin-left: 0.1em;
+}
+
 .link-source-label {
   font-size: 0.72rem;
   font-weight: 700;
@@ -612,6 +618,7 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
     &.right { text-align: right; }
     &.col-link-date   { width: 80px; }
     &.col-link-origin { width: 100px; }
+    &.col-link-bill   { width: 70px; font-size: 0.8rem; color: var(--color-text-2); }
     &.col-link-amt    { width: 110px; }
     &.col-link-damt   { width: 76px; }
     &.col-link-ddays  { width: 65px; }

@@ -22,6 +22,7 @@ export interface FinTrackMatch {
   description: string;
   amount: number;
   date: string;
+  billDate?: string;   // bill due_date for credit card transactions
   dateDiff: number;    // days from pluggy tx date
   amountDiff: number;  // percentage difference
   score: number;       // 0-1 overall match score
@@ -788,6 +789,7 @@ export class OpenFinanceComponent implements OnInit {
           return {
             id: t.id, kind: 'tx' as const,
             description: t.description, amount: t.amount, date: displayDate,
+            billDate: tx.credit_card_id ? t.date : undefined,
             dateDiff: Math.abs((new Date(refDate).getTime() - txDate.getTime()) / 86400000),
             amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
             score: instMatch,
@@ -1198,6 +1200,13 @@ export class OpenFinanceComponent implements OnInit {
   }
 
   readonly bulkCheckedCount = computed(() => this.bulkLinkRows().filter(r => r.checked).length);
+
+  private static readonly MONTHS_PT_OF = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  fmtBill(dateStr: string | undefined | null): string {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr + 'T12:00:00');
+    return `${OpenFinanceComponent.MONTHS_PT_OF[d.getMonth()]}/${String(d.getFullYear()).slice(2)}`;
+  }
 
   readonly selectedBillLabel = computed(() => {
     const f = this.createForm();

@@ -269,7 +269,12 @@
 
         <!-- Source strip (always visible) -->
         <div class="link-source">
-          <span class="link-source-label">Importado via Pluggy · {{ modalTx()!.card_name ?? modalTx()!.account_name }}</span>
+          <span class="link-source-label">
+            Importado via Pluggy · {{ modalTx()!.card_name ?? modalTx()!.account_name }}
+            @if (modalTx()!.credit_card_id) {
+              <span class="link-source-bill">· Fatura {{ fmtBill(modalTx()!.date) }}</span>
+            }
+          </span>
           <div class="link-source-row">
             <span class="tx-date">{{ modalTx()!.date | date:'dd/MM/yy' }}</span>
             <span class="link-source-desc">{{ modalTx()!.description }}</span>
@@ -389,6 +394,9 @@
                     <th class="col-link-date">Data</th>
                     <th class="col-link-desc">Descrição</th>
                     <th class="col-link-origin">Origem</th>
+                    @if (modalTx()!.credit_card_id) {
+                      <th class="col-link-bill">Fatura</th>
+                    }
                     <th class="col-link-amt right">Valor</th>
                     <th class="col-link-damt right">Δ valor</th>
                     <th class="col-link-ddays right">Δ dias</th>
@@ -405,6 +413,9 @@
                           {{ m.kind === 'tx' ? 'Transação' : 'Lançamento' }}
                         </span>
                       </td>
+                      @if (modalTx()!.credit_card_id) {
+                        <td class="col-link-bill">{{ fmtBill(m.billDate) }}</td>
+                      }
                       <td class="col-link-amt right amount-col">{{ m.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
                       <td class="col-link-damt right diff-col" [class.diff-ok]="m.amountDiff < 5">
                         {{ m.amountDiff < 0.1 ? '—' : (m.amountDiff | number:'1.1-1') + '%' }}
