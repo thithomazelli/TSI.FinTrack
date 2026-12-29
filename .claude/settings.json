@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__query_logs",
+      "mcp__Supabase__list_projects",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__list_migrations",
+      "mcp__Supabase__list_edge_functions",
+      "mcp__Supabase__list_extensions",
+      "mcp__Supabase__list_notebooks",
+      "mcp__Supabase__list_branches",
+      "mcp__Supabase__list_organizations",
+      "mcp__Supabase__get_project",
+      "mcp__Supabase__get_project_url",
+      "mcp__Supabase__get_publishable_keys",
+      "mcp__Supabase__get_organization",
+      "mcp__Supabase__get_advisors",
+      "mcp__Supabase__get_issues",
+      "mcp__Supabase__get_edge_function",
+      "mcp__Supabase__get_notebook",
+      "mcp__Supabase__apply_migration",
+      "mcp__Supabase__deploy_edge_function",
+      "mcp__Supabase__create_edge_function_secret",
+      "mcp__Supabase__generate_typescript_types",
+      "mcp__Supabase__create_notebook",
+      "mcp__Supabase__run_notebook",
+      "mcp__Supabase__search_docs",
+      "mcp__Pluggy_Passport__get_balances",
+      "mcp__Pluggy_Passport__list_connections",
+      "mcp__Pluggy_Passport__list_shared_access",
+      "mcp__Pluggy_Passport__search_transactions",
+      "mcp__Pluggy_Passport__get_credit_cards",
+      "mcp__Pluggy_Passport__get_investments",
+      "mcp__Pluggy_Passport__list_categories",
+      "mcp__Pluggy_Passport__spending_summary"
+    ]
+  }
+}
