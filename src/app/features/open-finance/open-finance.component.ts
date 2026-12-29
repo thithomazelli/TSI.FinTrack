@@ -917,55 +917,43 @@ export class OpenFinanceComponent implements OnInit {
       const { data: siblings } = await query.order('date', { ascending: true });
       const siblingTxs: PluggyTx[] = (siblings ?? []) as PluggyTx[];
 
-      // 2. For each sibling, find best FinTrack match — process sequentially so each
-      //    sibling excludes FinTrack IDs already claimed by earlier siblings.
-      //    Also exclude the match already chosen for the current (trigger) tx.
+      // 2. Load all FinTrack candidates from the SAME series as currentMatch (by description prefix).
+      //    This avoids picking unrelated txs that happen to share the same amount/date range.
+      const ftDescPrefix = currentMatch.description.replace(/[\s\-–]+\d{1,3}\/\d{1,3}$/, '').trim();
+      const { data: ftSeries } = await this.db.from('transactions')
+        .select('id, description, amount, date, purchase_date')
+        .eq('credit_card_id', currentTx.credit_card_id)
+        .ilike('description', `${ftDescPrefix}%`)
+        .limit(50);
+      const ftPool: any[] = ftSeries ?? [];
+
+      const instNumOf = (desc: string): number | null => {
+        const m = /[\s\-–](\d{1,3})\/\d{1,3}$/.exec(desc?.trim() ?? '') ?? /(\d{1,3})\/\d{1,3}$/.exec(desc?.trim() ?? '');
+        return m ? parseInt(m[1], 10) : null;
+      };
+
+      // 3. For each sibling, pick best FinTrack from the series pool — sequentially so
+      //    already-claimed IDs are excluded from each next sibling.
       const claimedFinTrackIds = new Set<string>([currentMatch.id]);
       const rows: BulkLinkRow[] = [];
 
       for (const sib of siblingTxs) {
           const sibDate = new Date(sib.date);
-          const from = new Date(sibDate); from.setDate(from.getDate() - 7);
-          const to   = new Date(sibDate); to.setDate(to.getDate() + 7);
-          const billFrom = new Date(sibDate); billFrom.setDate(billFrom.getDate() - 30);
-          const billTo   = new Date(sibDate); billTo.setDate(billTo.getDate() + 30);
-          const fmt = (d: Date) => d.toISOString().split('T')[0];
-
-          const [{ data: byPurchase }, { data: byDate }] = await Promise.all([
-            this.db.from('transactions').select('id, description, amount, date, purchase_date')
-              .eq('credit_card_id', currentTx.credit_card_id)
-              .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to)).limit(20),
-            this.db.from('transactions').select('id, description, amount, date, purchase_date')
-              .eq('credit_card_id', currentTx.credit_card_id)
-              .gte('date', fmt(billFrom)).lte('date', fmt(billTo)).limit(20),
-          ]);
-
-          const seen = new Set<string>();
-          const candidates = [...(byPurchase ?? []), ...(byDate ?? [])].filter((t: any) => {
-            if (seen.has(t.id) || claimedFinTrackIds.has(t.id)) return false;
-            seen.add(t.id);
-            return true;
-          });
-
-          // Pick best: amount first, then installment number match, then date (using bill due_date)
           const sibInst = this.parseInstallment(sib);
-          const instNumOf2 = (desc: string): number | null => {
-            const m2 = /(\d{1,3})\/(\d{1,3})$/.exec(desc?.trim() ?? '');
-            return m2 ? parseInt(m2[1], 10) : null;
-          };
+
+          const candidates = ftPool.filter(t => !claimedFinTrackIds.has(t.id));
 
           let best: FinTrackMatch | null = null;
           for (const c of candidates) {
-            const refDate    = c.date; // use bill due_date for installment matching
             const displayDate = c.purchase_date ?? c.date;
             const amountDiff = Math.abs(c.amount - sib.amount) / (sib.amount || 1) * 100;
-            const dateDiff   = Math.abs((new Date(refDate).getTime() - sibDate.getTime()) / 86400000);
-            const instNum    = instNumOf2(c.description);
+            const dateDiff   = Math.abs((new Date(c.date).getTime() - sibDate.getTime()) / 86400000);
+            const instNum    = instNumOf(c.description);
             const instScore  = sibInst && instNum === sibInst.number ? 0 : 1;
             const candidate: FinTrackMatch = { id: c.id, kind: 'tx', description: c.description, amount: c.amount, date: displayDate, dateDiff, amountDiff, score: instScore };
-            if (!best || amountDiff < best.amountDiff
-              || (amountDiff === best.amountDiff && instScore < best.score)
-              || (amountDiff === best.amountDiff && instScore === best.score && dateDiff < best.dateDiff)) {
+            if (!best || instScore < best.score
+              || (instScore === best.score && amountDiff < best.amountDiff)
+              || (instScore === best.score && amountDiff === best.amountDiff && dateDiff < best.dateDiff)) {
               best = candidate;
             }
           }

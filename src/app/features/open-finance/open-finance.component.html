@@ -634,7 +634,7 @@
                 <th class="col-bulk-inst">#</th>
                 <th class="col-bulk-date">Data Pluggy</th>
                 <th class="col-bulk-match">Lançamento sugerido</th>
-                <th class="col-bulk-damt right">Δ valor</th>
+                <th class="col-bulk-amt right">Valor</th>
               </tr>
             </thead>
             <tbody>
@@ -657,11 +657,9 @@
                       <span class="bulk-no-match">Não encontrado</span>
                     }
                   </td>
-                  <td class="col-bulk-damt right">
+                  <td class="col-bulk-amt right">
                     @if (row.match) {
-                      <span [class.diff-ok]="row.match.amountDiff < 5">
-                        {{ row.match.amountDiff < 0.1 ? '—' : (row.match.amountDiff | number:'1.1-1') + '%' }}
-                      </span>
+                      R${{ row.match.amount | number:'1.2-2' }}
                     } @else { — }
                   </td>
                 </tr>
