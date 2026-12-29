@@ -827,3 +827,120 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   .of-page { padding: 1rem; }
   .col-account, .col-type { display: none; }
 }
+
+/* ── Bulk-link overlay ── */
+.bulk-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+  padding: 1rem;
+}
+
+.bulk-modal {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  width: 100%;
+  max-width: 640px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bulk-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.bulk-modal-title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.bulk-modal-desc {
+  font-size: 0.85rem;
+  color: var(--color-text-2);
+  padding: 0.75rem 1.25rem 0;
+  flex-shrink: 0;
+}
+
+.bulk-no-siblings {
+  padding: 1.5rem 1.25rem;
+  color: var(--color-text-2);
+  font-size: 0.875rem;
+}
+
+.bulk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  overflow-y: auto;
+  flex: 1;
+
+  th, td {
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border);
+    white-space: nowrap;
+  }
+
+  th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-text-2);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--color-surface-2);
+    position: sticky;
+    top: 0;
+  }
+
+  .right { text-align: right; }
+}
+
+.col-bulk-chk  { width: 36px; }
+.col-bulk-inst { width: 56px; }
+.col-bulk-date { width: 80px; }
+.col-bulk-match { width: auto; }
+.col-bulk-damt { width: 72px; }
+
+.bulk-row-no-match td { opacity: 0.5; }
+
+.bulk-match-desc {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bulk-match-date {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--color-text-2);
+}
+
+.bulk-no-match {
+  color: var(--color-text-2);
+  font-style: italic;
+  font-size: 0.78rem;
+}
+
+.bulk-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid var(--color-border);
+  flex-shrink: 0;
+}

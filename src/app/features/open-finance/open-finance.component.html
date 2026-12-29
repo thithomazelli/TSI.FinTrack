@@ -568,4 +568,80 @@
       </div>
     </div>
   }
+
+  <!-- ── Bulk-link overlay ── -->
+  @if (showBulkLink()) {
+    <div class="bulk-overlay" (mousedown)="$event.target === $event.currentTarget && cancelBulkLink()">
+      <div class="bulk-modal" (mousedown)="$event.stopPropagation()">
+        <div class="bulk-modal-header">
+          <h3 class="bulk-modal-title">Vincular outras parcelas</h3>
+          <button class="link-close" (click)="cancelBulkLink()">✕</button>
+        </div>
+        <p class="bulk-modal-desc">
+          Encontramos outras parcelas pendentes desta compra. Selecione as que deseja vincular automaticamente.
+        </p>
+
+        @if (bulkLinkLoading()) {
+          <div class="link-loading">
+            <div class="of-spinner small"></div>
+            <span>Buscando parcelas…</span>
+          </div>
+        } @else if (bulkLinkRows().length === 0) {
+          <p class="bulk-no-siblings">Nenhuma outra parcela pendente encontrada.</p>
+        } @else {
+          <table class="bulk-table">
+            <thead>
+              <tr>
+                <th class="col-bulk-chk"></th>
+                <th class="col-bulk-inst">#</th>
+                <th class="col-bulk-date">Data Pluggy</th>
+                <th class="col-bulk-match">Lançamento sugerido</th>
+                <th class="col-bulk-damt right">Δ valor</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of bulkLinkRows(); track row.pluggyTx.id; let i = $index) {
+                <tr [class.bulk-row-no-match]="!row.match">
+                  <td class="col-bulk-chk">
+                    <input type="checkbox" [checked]="row.checked" [disabled]="!row.match"
+                           (change)="toggleBulkRow(i, $any($event.target).checked)" />
+                  </td>
+                  <td class="col-bulk-inst">
+                    @if (parseInstallment(row.pluggyTx); as inst) { {{ inst.number }}/{{ inst.total }} }
+                    @else { — }
+                  </td>
+                  <td class="col-bulk-date">{{ row.pluggyTx.date | date:'dd/MM/yy' }}</td>
+                  <td class="col-bulk-match">
+                    @if (row.match) {
+                      <span class="bulk-match-desc" [title]="row.match.description">{{ row.match.description }}</span>
+                      <span class="bulk-match-date">{{ row.match.date | date:'dd/MM/yy' }}</span>
+                    } @else {
+                      <span class="bulk-no-match">Não encontrado</span>
+                    }
+                  </td>
+                  <td class="col-bulk-damt right">
+                    @if (row.match) {
+                      <span [class.diff-ok]="row.match.amountDiff < 5">
+                        {{ row.match.amountDiff < 0.1 ? '—' : (row.match.amountDiff | number:'1.1-1') + '%' }}
+                      </span>
+                    } @else { — }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+
+        <div class="bulk-modal-actions">
+          <button class="btn btn-ghost btn-sm" (click)="skipBulkLink()" [disabled]="bulkLinkSaving()">
+            Vincular só atual
+          </button>
+          <button class="btn btn-primary btn-sm" (click)="confirmBulkLink()" [disabled]="bulkLinkSaving() || bulkLinkLoading()">
+            @if (bulkLinkSaving()) { Salvando… }
+            @else { Confirmar ({{ bulkCheckedCount() + 1 }} vínculo{{ bulkCheckedCount() + 1 > 1 ? 's' : '' }}) }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 </div>

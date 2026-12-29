@@ -72,6 +72,12 @@ export interface InstallmentGroup {
 
 type TabKey = 'pending' | 'matched' | 'confirmed' | 'ignored' | 'all';
 
+export interface BulkLinkRow {
+  pluggyTx: PluggyTx;
+  match: FinTrackMatch | null;
+  checked: boolean;
+}
+
 @Component({
   selector: 'tsi-open-finance',
   templateUrl: './open-finance.component.html',
@@ -108,6 +114,14 @@ export class OpenFinanceComponent implements OnInit {
   // Link tab state
   readonly linkResults  = signal<FinTrackMatch[]>([]);
   readonly linkLoading  = signal(false);
+
+  // Bulk-link step: shown after user picks a match for an installment tx
+  readonly bulkLinkRows    = signal<BulkLinkRow[]>([]);
+  readonly bulkLinkLoading = signal(false);
+  readonly bulkLinkSaving  = signal(false);
+  readonly showBulkLink    = signal(false);
+  // The match the user confirmed for the current (trigger) tx
+  private pendingMatch: FinTrackMatch | null = null;
 
   // Create tab state
   readonly createLoading = signal(false);
@@ -790,41 +804,196 @@ export class OpenFinanceComponent implements OnInit {
   async confirmLink(match: FinTrackMatch) {
     const tx = this.modalTx();
     if (!tx) return;
-    try {
-      // Link in staging table
-      await this.db.from('pluggy_transactions').update({
-        status:           'CONFIRMED',
-        matched_tx_id:    match.kind === 'tx'    ? match.id : null,
-        matched_entry_id: match.kind === 'entry' ? match.id : null,
-      }).eq('id', tx.id);
 
-      // Update date, amount and status of the existing FinTrack record
-      if (match.kind === 'tx') {
-        await this.db.from('transactions').update({
-          amount: tx.amount,
-          date:   tx.date,
-          status: 'REALIZED',
-        }).eq('id', match.id);
+    // If this is an installment tx, fetch siblings and show bulk-link step first
+    const inst = this.parseInstallment(tx);
+    if (inst) {
+      this.pendingMatch = match;
+      await this._startBulkLink(tx, match);
+      return;
+    }
+
+    await this._doLink(tx, match);
+    this.allTxs.update(list =>
+      list.map(t => t.id === tx.id
+        ? { ...t, status: 'CONFIRMED' as const,
+            matched_tx_id:    match.kind === 'tx'    ? match.id : null,
+            matched_entry_id: match.kind === 'entry' ? match.id : null }
+        : t)
+    );
+    this.toast.success('Vínculo criado e valor atualizado!');
+    this.closeModal();
+  }
+
+  private async _doLink(pluggyTx: PluggyTx, match: FinTrackMatch) {
+    await this.db.from('pluggy_transactions').update({
+      status:           'CONFIRMED',
+      matched_tx_id:    match.kind === 'tx'    ? match.id : null,
+      matched_entry_id: match.kind === 'entry' ? match.id : null,
+    }).eq('id', pluggyTx.id);
+
+    if (match.kind === 'tx') {
+      await this.db.from('transactions').update({
+        amount: pluggyTx.amount,
+        date:   pluggyTx.date,
+        status: 'REALIZED',
+      }).eq('id', match.id);
+    } else {
+      await this.db.from('entries').update({
+        amount: pluggyTx.amount,
+        date:   pluggyTx.date,
+        status: 'REALIZED',
+      }).eq('id', match.id);
+    }
+  }
+
+  async _startBulkLink(currentTx: PluggyTx, currentMatch: FinTrackMatch) {
+    this.bulkLinkLoading.set(true);
+    this.showBulkLink.set(true);
+    this.bulkLinkRows.set([]);
+
+    try {
+      // 1. Fetch pending sibling Pluggy txs (exclude current)
+      let query = this.db.from('pluggy_transactions')
+        .select('*')
+        .eq('credit_card_id', currentTx.credit_card_id)
+        .eq('amount', currentTx.amount)
+        .neq('id', currentTx.id)
+        .in('status', ['PENDING', 'MATCHED']);
+
+      if (currentTx.installment_total) {
+        query = query.eq('installment_total', currentTx.installment_total);
       } else {
-        await this.db.from('entries').update({
-          amount: tx.amount,
-          date:   tx.date,
-          status: 'REALIZED',
-        }).eq('id', match.id);
+        const prefix = currentTx.description.replace(/\s*\d{1,3}\/\d{1,3}$/, '').trim();
+        query = query.ilike('description', `${prefix}%`);
       }
 
+      const { data: siblings } = await query.order('date', { ascending: true });
+      const siblingTxs: PluggyTx[] = (siblings ?? []) as PluggyTx[];
+
+      // 2. For each sibling, find best FinTrack match
+      const rows: BulkLinkRow[] = await Promise.all(
+        siblingTxs.map(async (sib): Promise<BulkLinkRow> => {
+          const sibDate = new Date(sib.date);
+          const from = new Date(sibDate); from.setDate(from.getDate() - 7);
+          const to   = new Date(sibDate); to.setDate(to.getDate() + 7);
+          const billFrom = new Date(sibDate); billFrom.setDate(billFrom.getDate() - 30);
+          const billTo   = new Date(sibDate); billTo.setDate(billTo.getDate() + 30);
+          const fmt = (d: Date) => d.toISOString().split('T')[0];
+
+          const [{ data: byPurchase }, { data: byDate }] = await Promise.all([
+            this.db.from('transactions').select('id, description, amount, date, purchase_date')
+              .eq('credit_card_id', currentTx.credit_card_id)
+              .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to)).limit(20),
+            this.db.from('transactions').select('id, description, amount, date, purchase_date')
+              .eq('credit_card_id', currentTx.credit_card_id)
+              .gte('date', fmt(billFrom)).lte('date', fmt(billTo)).limit(20),
+          ]);
+
+          const seen = new Set<string>();
+          const candidates = [...(byPurchase ?? []), ...(byDate ?? [])].filter((t: any) => {
+            if (seen.has(t.id)) return false;
+            seen.add(t.id);
+            return true;
+          });
+
+          // Pick closest by amount diff then date diff
+          let best: FinTrackMatch | null = null;
+          for (const c of candidates) {
+            const displayDate = c.purchase_date ?? c.date;
+            const amountDiff = Math.abs(c.amount - sib.amount) / (sib.amount || 1) * 100;
+            const dateDiff   = Math.abs((new Date(displayDate).getTime() - sibDate.getTime()) / 86400000);
+            const candidate: FinTrackMatch = { id: c.id, kind: 'tx', description: c.description, amount: c.amount, date: displayDate, dateDiff, amountDiff, score: 0 };
+            if (!best || amountDiff < best.amountDiff || (amountDiff === best.amountDiff && dateDiff < best.dateDiff)) {
+              best = candidate;
+            }
+          }
+
+          return { pluggyTx: sib, match: best, checked: best !== null };
+        })
+      );
+
+      this.bulkLinkRows.set(rows);
+    } finally {
+      this.bulkLinkLoading.set(false);
+    }
+  }
+
+  cancelBulkLink() {
+    this.showBulkLink.set(false);
+    this.bulkLinkRows.set([]);
+    this.pendingMatch = null;
+  }
+
+  async confirmBulkLink() {
+    const tx = this.modalTx();
+    const currentMatch = this.pendingMatch;
+    if (!tx || !currentMatch) return;
+
+    this.bulkLinkSaving.set(true);
+    try {
+      // Link current tx
+      await this._doLink(tx, currentMatch);
       this.allTxs.update(list =>
         list.map(t => t.id === tx.id
           ? { ...t, status: 'CONFIRMED' as const,
-              matched_tx_id:    match.kind === 'tx'    ? match.id : null,
-              matched_entry_id: match.kind === 'entry' ? match.id : null }
+              matched_tx_id:    currentMatch.kind === 'tx'    ? currentMatch.id : null,
+              matched_entry_id: currentMatch.kind === 'entry' ? currentMatch.id : null }
           : t)
       );
-      this.toast.success('Vínculo criado e valor atualizado!');
+
+      // Link each checked sibling
+      const checkedRows = this.bulkLinkRows().filter(r => r.checked && r.match);
+      for (const row of checkedRows) {
+        await this._doLink(row.pluggyTx, row.match!);
+        this.allTxs.update(list =>
+          list.map(t => t.id === row.pluggyTx.id
+            ? { ...t, status: 'CONFIRMED' as const,
+                matched_tx_id:    row.match!.kind === 'tx'    ? row.match!.id : null,
+                matched_entry_id: row.match!.kind === 'entry' ? row.match!.id : null }
+            : t)
+        );
+      }
+
+      const total = 1 + checkedRows.length;
+      this.toast.success(`${total} vínculo${total > 1 ? 's' : ''} criado${total > 1 ? 's' : ''}!`);
+      this.showBulkLink.set(false);
+      this.bulkLinkRows.set([]);
+      this.pendingMatch = null;
       this.closeModal();
     } catch {
-      this.toast.error('Erro ao vincular');
+      this.toast.error('Erro ao vincular parcelas');
+    } finally {
+      this.bulkLinkSaving.set(false);
     }
+  }
+
+  skipBulkLink() {
+    // Link only the current tx, skip siblings
+    const tx = this.modalTx();
+    const currentMatch = this.pendingMatch;
+    if (!tx || !currentMatch) return;
+    this._doLink(tx, currentMatch).then(() => {
+      this.allTxs.update(list =>
+        list.map(t => t.id === tx.id
+          ? { ...t, status: 'CONFIRMED' as const,
+              matched_tx_id:    currentMatch.kind === 'tx'    ? currentMatch.id : null,
+              matched_entry_id: currentMatch.kind === 'entry' ? currentMatch.id : null }
+          : t)
+      );
+      this.toast.success('Vínculo criado!');
+      this.showBulkLink.set(false);
+      this.pendingMatch = null;
+      this.closeModal();
+    }).catch(() => this.toast.error('Erro ao vincular'));
+  }
+
+  setBulkRowMatch(rowIndex: number, match: FinTrackMatch | null) {
+    this.bulkLinkRows.update(rows => rows.map((r, i) => i === rowIndex ? { ...r, match } : r));
+  }
+
+  toggleBulkRow(rowIndex: number, checked: boolean) {
+    this.bulkLinkRows.update(rows => rows.map((r, i) => i === rowIndex ? { ...r, checked } : r));
   }
 
   openCreateModal(tx: PluggyTx) { this.openModal(tx, 'create'); }
@@ -1005,6 +1174,8 @@ export class OpenFinanceComponent implements OnInit {
     }
     return null;
   }
+
+  readonly bulkCheckedCount = computed(() => this.bulkLinkRows().filter(r => r.checked).length);
 
   readonly selectedBillLabel = computed(() => {
     const f = this.createForm();
