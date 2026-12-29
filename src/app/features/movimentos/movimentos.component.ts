@@ -138,6 +138,14 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
 
   readonly overdueCount = computed(() => this.overdueEntries().length + this.overdueTransactions().length);
 
+  readonly orphanEntries = signal<Entry[]>([]);
+  readonly orphanTransactions = signal<Transaction[]>([]);
+  readonly orphanCount = computed(() => this.orphanEntries().length + this.orphanTransactions().length);
+  readonly showOrphanModal = signal(false);
+
+  openOrphanModal(): void { this.showOrphanModal.set(true); }
+  closeOrphanModal(): void { this.showOrphanModal.set(false); }
+
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly billUpdatingId = signal<string | null>(null);
@@ -874,6 +882,8 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       this.peopleWithGoals.set(list.map(p => ({ id: p.id, name: p.name })))
     );
     this.domainListService.getByCode('entry_type').then(d => this.entryTypes.set(d));
+    this.entryService.getOrphan().then(d => this.orphanEntries.set(d)).catch(() => {});
+    this.transactionService.getOrphan().then(d => this.orphanTransactions.set(d)).catch(() => {});
     if (qYear || qMonth) {
       this.applyMonth(this.year(), this.month());
     } else {

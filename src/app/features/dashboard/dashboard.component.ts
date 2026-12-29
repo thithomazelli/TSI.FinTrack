@@ -58,6 +58,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly loading = signal(false);
   readonly pluggyPendingCount = signal(0);
   readonly carouselIndex = signal(0);
+  readonly showOrphanModal = signal(false);
+  readonly orphanEntries = signal<Entry[]>([]);
+  readonly orphanTransactions = signal<Transaction[]>([]);
+
+  openOrphanModal(): void { this.showOrphanModal.set(true); }
+  closeOrphanModal(): void { this.showOrphanModal.set(false); }
   private carouselTimer: ReturnType<typeof setInterval> | null = null;
 
   // Touch / drag swipe
@@ -227,5 +233,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
         if (alerts.length > 1) this.startCarouselTimer();
       })
       .catch((err: unknown) => this.logger.error('Failed to load alerts', err));
+
+    this.entryService.getOrphan().then(d => this.orphanEntries.set(d)).catch(() => {});
+    this.transactionService.getOrphan().then(d => this.orphanTransactions.set(d)).catch(() => {});
   }
 }

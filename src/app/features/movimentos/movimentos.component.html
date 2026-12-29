@@ -42,6 +42,51 @@
       </div>
     }
 
+    <!-- Orphan alert banner (yellow) -->
+    @if (orphanCount() > 0) {
+      <div class="orphan-banner">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="15" height="15">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+        </svg>
+        {{ orphanCount() }} lançamento(s) sem conta vinculada
+        <button class="orphan-link" (click)="openOrphanModal()">Ver lista →</button>
+      </div>
+    }
+
+    <!-- Orphan modal -->
+    @if (showOrphanModal()) {
+      <div class="modal-backdrop" (click)="closeOrphanModal()">
+        <div class="modal-panel" (click)="$event.stopPropagation()">
+          <div class="modal-header">
+            <h3>Lançamentos sem conta vinculada</h3>
+            <button (click)="closeOrphanModal()">✕</button>
+          </div>
+          <div class="modal-body">
+            @if (orphanEntries().length > 0) {
+              <p class="modal-section-title">Receitas</p>
+              @for (e of orphanEntries(); track e.id) {
+                <div class="orphan-row">
+                  <span class="orphan-desc">{{ e.description }}</span>
+                  <span class="orphan-date">{{ e.date }}</span>
+                  <span class="orphan-amount orphan-amount--entry">+R$ {{ e.amount | number:'1.2-2' }}</span>
+                </div>
+              }
+            }
+            @if (orphanTransactions().length > 0) {
+              <p class="modal-section-title">Despesas</p>
+              @for (t of orphanTransactions(); track t.id) {
+                <div class="orphan-row">
+                  <span class="orphan-desc">{{ t.description }}</span>
+                  <span class="orphan-date">{{ t.date }}</span>
+                  <span class="orphan-amount orphan-amount--tx">-R$ {{ t.amount | number:'1.2-2' }}</span>
+                </div>
+              }
+            }
+          </div>
+        </div>
+      </div>
+    }
+
     <!-- Top section: three plain divs — same sm-card pattern (collapsible) -->
     <div class="top-row-wrap" [class.top-row-wrap--open]="headerExpanded()">
   <div class="top-row">

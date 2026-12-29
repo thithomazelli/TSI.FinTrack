@@ -40,6 +40,9 @@
                 <div class="alert-text">
                   <strong>{{ alert.title }}</strong>
                   <span class="alert-detail">{{ alert.detail }}</span>
+                  @if (alert.id === 'orphan-records') {
+                    <button class="alert-action-link" (click)="openOrphanModal()">Ver lista →</button>
+                  }
                 </div>
               </div>
               <button class="alert-dismiss" (click)="dismissAlert(alert.id)" [title]="'common.dismiss' | translate">✕</button>
@@ -143,5 +146,39 @@
         </div>
       </section>
     }
+  }
+
+  <!-- Orphan modal -->
+  @if (showOrphanModal()) {
+    <div class="modal-backdrop" (click)="closeOrphanModal()">
+      <div class="modal-panel" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <h3>Lançamentos sem conta vinculada</h3>
+          <button (click)="closeOrphanModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          @if (orphanEntries().length > 0) {
+            <p class="modal-section-title">Receitas</p>
+            @for (e of orphanEntries(); track e.id) {
+              <div class="orphan-row">
+                <span class="orphan-desc">{{ e.description }}</span>
+                <span class="orphan-date">{{ e.date }}</span>
+                <span class="orphan-amount orphan-amount--entry">+R$ {{ e.amount | number:'1.2-2' }}</span>
+              </div>
+            }
+          }
+          @if (orphanTransactions().length > 0) {
+            <p class="modal-section-title">Despesas</p>
+            @for (t of orphanTransactions(); track t.id) {
+              <div class="orphan-row">
+                <span class="orphan-desc">{{ t.description }}</span>
+                <span class="orphan-date">{{ t.date }}</span>
+                <span class="orphan-amount orphan-amount--tx">-R$ {{ t.amount | number:'1.2-2' }}</span>
+              </div>
+            }
+          }
+        </div>
+      </div>
+    </div>
   }
 </div>

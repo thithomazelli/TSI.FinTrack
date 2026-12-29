@@ -292,6 +292,24 @@ async function sendDailyDigest(today: Date) {
       if (entryOverdue) msg += `  🚨 ${entryOverdue} em atraso\n`;
       if (entryDueSoon) msg += `  🔔 ${entryDueSoon} a receber em 7 dias\n`;
     }
+
+    // Goals summary
+    const { goals, spentMap } = await getCurrentMonthGoalData(sub.user_id, today);
+    if (goals.length > 0) {
+      const catIds = goals.map((g) => g.category_id);
+      const { data: cats } = await supabase.from('categories').select('id, name').in('id', catIds);
+      const catMap = Object.fromEntries((cats ?? []).map((c) => [c.id, c.name]));
+      msg += `\n🎯 <b>Metas do mês:</b>\n`;
+      for (const g of goals) {
+        const spent = spentMap[g.category_id] ?? 0;
+        const limit = g.monthly_limit;
+        const pct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+        const icon = pct >= 100 ? '🔴' : pct >= 80 ? '🟡' : '🟢';
+        const name = catMap[g.category_id] ?? g.category_id;
+        msg += `  ${icon} ${name}: ${fmt(spent)} / ${fmt(limit)} (${pct}%)\n`;
+      }
+    }
+
     await sendMessage(sub.chat_id, msg.trim());
   }
 }
