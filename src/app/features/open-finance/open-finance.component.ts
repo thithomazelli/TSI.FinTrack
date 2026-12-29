@@ -14,6 +14,8 @@ import { SupabaseService } from '../../core/services/supabase.service';
 import { ToastService } from '../../shared/services/toast.service';
 import { CategoryService } from '../../core/services/category.service';
 import { Category } from '../../core/models/interfaces/category.interface';
+import { PeopleService } from '../../core/services/people.service';
+import { People } from '../../core/models/interfaces/people.interface';
 import { CurrencyMaskDirective } from '../../shared/directives/currency-mask.directive';
 
 export interface FinTrackMatch {
@@ -90,10 +92,12 @@ export class OpenFinanceComponent implements OnInit {
   private readonly supa            = inject(SupabaseService);
   private readonly toast           = inject(ToastService);
   private readonly categoryService = inject(CategoryService);
+  private readonly peopleService   = inject(PeopleService);
   private readonly router          = inject(Router);
   private get db() { return this.supa.client; }
 
   readonly categories = signal<Category[]>([]);
+  readonly people     = signal<People[]>([]);
 
   readonly loading   = signal(true);
   readonly syncing   = signal(false);
@@ -157,9 +161,10 @@ export class OpenFinanceComponent implements OnInit {
     date: string;
     entryTypeId: string;
     categoryId: string;
+    personId: string;
     billYear: number;
     billMonth: number;
-  }>({ description: '', amount: 0, date: '', entryTypeId: '', categoryId: '', billYear: 0, billMonth: 0 });
+  }>({ description: '', amount: 0, date: '', entryTypeId: '', categoryId: '', personId: '', billYear: 0, billMonth: 0 });
 
   // Available open bills for the selected card (id=null means bill doesn't exist yet)
   readonly openBills = signal<{ id: string | null; year: number; month: number; label: string }[]>([]);
@@ -281,6 +286,7 @@ export class OpenFinanceComponent implements OnInit {
   async ngOnInit() {
     await this.load();
     this.categoryService.getAll().then(cats => this.categories.set(cats));
+    this.peopleService.getAll().then(p => this.people.set(p));
   }
 
   async load() {
@@ -494,7 +500,7 @@ export class OpenFinanceComponent implements OnInit {
     }
     if (tab === 'create') {
       const now = new Date();
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', personId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
       if (tx.credit_card_id) {
         this._loadOpenBills(tx.credit_card_id);
         if (this.parseInstallment(tx)) this._loadSiblingInstallments(tx);
@@ -717,7 +723,7 @@ export class OpenFinanceComponent implements OnInit {
     }
     if (tab === 'create') {
       const now = new Date();
-      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
+      this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', personId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
       if (tx.credit_card_id) {
         this._loadOpenBills(tx.credit_card_id);
         this.siblingInstallments.set([]);
@@ -1175,7 +1181,7 @@ export class OpenFinanceComponent implements OnInit {
 
   closeCreateModal() { this.closeModal(); }
 
-  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string; categoryId: string; billYear: number; billMonth: number }>) {
+  patchCreateForm(patch: Partial<{ description: string; amount: number; date: string; entryTypeId: string; categoryId: string; personId: string; billYear: number; billMonth: number }>) {
     this.createForm.update(f => ({ ...f, ...patch }));
   }
 
@@ -1191,6 +1197,7 @@ export class OpenFinanceComponent implements OnInit {
       if (!ownerId) throw new Error('Usuário não autenticado');
 
       const categoryId = form.categoryId || null;
+      const personId   = form.personId   || null;
 
       if (tx.credit_card_id) {
         const parsed = this.parseInstallment(tx);
@@ -1205,7 +1212,7 @@ export class OpenFinanceComponent implements OnInit {
           let billYear  = form.billYear + Math.floor((billMonth - 1) / 12);
           billMonth     = ((billMonth - 1) % 12) + 1;
           const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
-          const txId = await this.createTransaction(edited, ownerId, categoryId, billYear, billMonth, i + 1, totalInstallments, groupId);
+          const txId = await this.createTransaction(edited, ownerId, categoryId, personId, billYear, billMonth, i + 1, totalInstallments, groupId);
           createdTxIds.push(txId);
         }
 
@@ -1236,7 +1243,7 @@ export class OpenFinanceComponent implements OnInit {
         }
       } else {
         const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
-        await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId);
+        await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId, personId);
 
         await this.db.from('pluggy_transactions')
           .update({ status: 'CONFIRMED' })
@@ -1254,7 +1261,7 @@ export class OpenFinanceComponent implements OnInit {
     }
   }
 
-  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, _categoryId: string | null = null) {
+  private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, categoryId: string | null = null, personId: string | null = null) {
     const { error } = await this.db.from('entries').insert({
       owner_id:              ownerId,
       description:           tx.description,
@@ -1262,6 +1269,7 @@ export class OpenFinanceComponent implements OnInit {
       date:                  tx.date,
       account_id:            tx.account_id,
       type_id:               typeId,
+      person_id:             personId,
       labels:                [],
       pluggy_transaction_id: tx.id,
     });
@@ -1271,6 +1279,7 @@ export class OpenFinanceComponent implements OnInit {
   private async createTransaction(
     tx: PluggyTx, ownerId: string,
     categoryId: string | null = null,
+    personId: string | null = null,
     billYear?: number, billMonth?: number,
     installmentNumber?: number, totalInstallments?: number,
     installmentGroupId?: string,
@@ -1322,6 +1331,7 @@ export class OpenFinanceComponent implements OnInit {
       credit_card_id:         tx.credit_card_id,
       credit_card_bill_id:    billId,
       category_id:            categoryId,
+      person_id:              personId,
       status:                 'PROJECTED',
       labels:                 [],
       pluggy_transaction_id:  tx.id,
