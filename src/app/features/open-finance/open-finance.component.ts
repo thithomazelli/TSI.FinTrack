@@ -712,14 +712,29 @@ export class OpenFinanceComponent implements OnInit {
       let fintrackEntries: any[] = [];
 
       if (tx.credit_card_id) {
-        // Cartão de crédito → usa purchase_date (data da compra) p/ filtrar e exibir
-        const { data } = await this.db.from('transactions')
-          .select('id, description, amount, date, purchase_date, credit_card_id')
-          .eq('credit_card_id', tx.credit_card_id)
-          .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to))
-          .order('purchase_date', { ascending: false })
-          .limit(100);
-        fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+        // Cartão: busca por purchase_date ±7d (compra simples) OU date ±30d (parcelas, onde
+        // tx.date do Pluggy = data de faturamento ≈ due_date da fatura no FinTrack)
+        const billFrom = new Date(txDate); billFrom.setDate(billFrom.getDate() - 30);
+        const billTo   = new Date(txDate); billTo.setDate(billTo.getDate() + 30);
+        const [{ data: byPurchase }, { data: byDate }] = await Promise.all([
+          this.db.from('transactions')
+            .select('id, description, amount, date, purchase_date, credit_card_id')
+            .eq('credit_card_id', tx.credit_card_id)
+            .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to))
+            .limit(100),
+          this.db.from('transactions')
+            .select('id, description, amount, date, purchase_date, credit_card_id')
+            .eq('credit_card_id', tx.credit_card_id)
+            .gte('date', fmt(billFrom)).lte('date', fmt(billTo))
+            .limit(100),
+        ]);
+        const seen = new Set<string>();
+        const merged = [...(byPurchase ?? []), ...(byDate ?? [])].filter((t: any) => {
+          if (seen.has(t.id)) return false;
+          seen.add(t.id);
+          return !linkedTxIds.has(t.id);
+        });
+        fintrackTxs = merged;
 
       } else if (tx.type === 'DEBIT' && tx.account_id) {
         // Débito em conta → só transactions da mesma conta sem vínculo
