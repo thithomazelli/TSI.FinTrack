@@ -659,7 +659,7 @@
                   </td>
                   <td class="col-bulk-amt right">
                     @if (row.match) {
-                      R${{ row.match.amount | number:'1.2-2' }}
+                      R${{ +row.match.amount | number:'1.2-2' }}
                     } @else { — }
                   </td>
                 </tr>

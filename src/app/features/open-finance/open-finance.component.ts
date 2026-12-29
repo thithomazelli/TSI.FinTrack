@@ -962,6 +962,22 @@ export class OpenFinanceComponent implements OnInit {
           rows.push({ pluggyTx: sib, match: best, checked: best !== null });
       }
 
+      // If no siblings found, skip the modal and link the current tx directly
+      if (rows.length === 0) {
+        this.showBulkLink.set(false);
+        const tx = this.modalTx();
+        if (tx && currentMatch) await this._doLink(tx, currentMatch);
+        this.allTxs.update(list =>
+          list.map(t => t.id === currentTx.id
+            ? { ...t, status: 'CONFIRMED' as const,
+                matched_tx_id:    currentMatch.kind === 'tx'    ? currentMatch.id : null,
+                matched_entry_id: currentMatch.kind === 'entry' ? currentMatch.id : null }
+            : t)
+        );
+        this.closeModal();
+        return;
+      }
+
       this.bulkLinkRows.set(rows);
     } finally {
       this.bulkLinkLoading.set(false);
