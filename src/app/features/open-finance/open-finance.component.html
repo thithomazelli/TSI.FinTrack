@@ -397,7 +397,7 @@
                   <label class="link-filter-label">Buscar</label>
                   <input class="link-search-input" type="text" placeholder="Filtrar por descrição…"
                          [value]="linkSearch()"
-                         (input)="linkSearch.set($any($event.target).value)" />
+                         (input)="onSearchChange($any($event.target).value)" />
                 </div>
               </div>
             }

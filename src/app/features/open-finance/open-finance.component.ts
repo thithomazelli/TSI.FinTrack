@@ -122,8 +122,24 @@ export class OpenFinanceComponent implements OnInit {
   readonly linkResultsFiltered = computed(() => {
     const q = this.linkSearch().toLowerCase().trim();
     if (!q) return this.linkResults();
+    // When searching, results may have been reloaded without month filter (see onSearchChange)
     return this.linkResults().filter(r => r.description.toLowerCase().includes(q));
   });
+
+  private _searchDebounce: any = null;
+  onSearchChange(value: string) {
+    this.linkSearch.set(value);
+    clearTimeout(this._searchDebounce);
+    this._searchDebounce = setTimeout(async () => {
+      const tx = this.modalTx();
+      if (!tx) return;
+      if (value.trim()) {
+        await this._fetchLinkResults(tx, true);
+      } else {
+        await this._fetchLinkResults(tx, false);
+      }
+    }, 300);
+  }
 
   // Bulk-link step: shown after user picks a match for an installment tx
   readonly bulkLinkRows    = signal<BulkLinkRow[]>([]);
@@ -720,9 +736,9 @@ export class OpenFinanceComponent implements OnInit {
     if (tx) await this._fetchLinkResults(tx);
   }
 
-  async _fetchLinkResults(tx: PluggyTx) {
+  async _fetchLinkResults(tx: PluggyTx, ignoreMonthFilter = false) {
     this.linkResults.set([]);
-    this.linkSearch.set('');
+    if (!ignoreMonthFilter) this.linkSearch.set('');
     this.linkLoading.set(true);
 
     try {
@@ -766,15 +782,17 @@ export class OpenFinanceComponent implements OnInit {
         const activeBill  = this.linkBillFilter() || (opts.some(o => o.value === defaultBill) ? defaultBill : (opts[0]?.value ?? defaultBill));
         this.linkBillFilter.set(activeBill);
 
-        // Fetch: transactions in the selected bill month
-        const [bY, bM] = activeBill.split('-').map(Number);
-        const billStart = new Date(bY, bM - 1, 1);
-        const billEnd   = new Date(bY, bM, 0); // last day of month
-        const { data: byBill } = await this.db.from('transactions')
+        // Fetch: transactions in the selected bill month (or all months when searching)
+        let txQuery = this.db.from('transactions')
           .select('id, description, amount, date, purchase_date, credit_card_id')
-          .eq('credit_card_id', tx.credit_card_id)
-          .gte('date', fmt(billStart)).lte('date', fmt(billEnd))
-          .limit(200);
+          .eq('credit_card_id', tx.credit_card_id);
+        if (!ignoreMonthFilter) {
+          const [bY, bM] = activeBill.split('-').map(Number);
+          const billStart = new Date(bY, bM - 1, 1);
+          const billEnd   = new Date(bY, bM, 0);
+          txQuery = txQuery.gte('date', fmt(billStart)).lte('date', fmt(billEnd));
+        }
+        const { data: byBill } = await txQuery.limit(500);
 
         fintrackTxs = (byBill ?? []).filter((t: any) => !linkedTxIds.has(t.id));
 
