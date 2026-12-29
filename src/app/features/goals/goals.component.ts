@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, OnInit, inject,
   signal, computed,
 } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, SlicePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Chart, registerables, ChartConfiguration } from 'chart.js';
@@ -13,6 +13,8 @@ import { CategoryService } from '../../core/services/category.service';
 import { PeopleService } from '../../core/services/people.service';
 import { TransactionService } from '../../core/services/transaction.service';
 import { EntryService } from '../../core/services/entry.service';
+import { SupabaseService } from '../../core/services/supabase.service';
+import { AuthService } from '../../core/auth/auth.service';
 import { LoggingService } from '../../core/services/logging.service';
 import { ToastService } from '../../shared/services/toast.service';
 
@@ -20,6 +22,29 @@ import { Goal, GoalMonth } from '../../core/models/interfaces/goal.interface';
 import { Category } from '../../core/models/interfaces/category.interface';
 import { People } from '../../core/models/interfaces/people.interface';
 import { ModalKeyDirective } from '../../shared/directives/modal-key.directive';
+
+interface DetailTx {
+  id: string;
+  description: string;
+  amount: number;
+  date: string;
+  source: 'transaction' | 'entry';
+}
+
+interface RateioEntry {
+  id: string;        // goal_month_rateio.id
+  entryId: string;
+  description: string;
+  amount: number;
+  date: string;
+}
+
+interface PickerEntry {
+  id: string;
+  description: string;
+  amount: number;
+  date: string;
+}
 
 Chart.register(...registerables);
 
@@ -30,6 +55,7 @@ interface MonthCell {
   month: number;
   amount: number;
   spent: number;
+  rateio: number;
   progress: number;
   exceeded: boolean;
   label: string;
@@ -51,7 +77,7 @@ interface GoalCard {
 
 @Component({
   selector: 'tsi-goals',
-  imports: [DecimalPipe, FormsModule, TranslatePipe, BaseChartDirective, ModalKeyDirective],
+  imports: [DecimalPipe, SlicePipe, FormsModule, TranslatePipe, BaseChartDirective, ModalKeyDirective],
   templateUrl: './goals.component.html',
   styleUrls: ['./goals.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,14 +88,20 @@ export class GoalsComponent implements OnInit {
   private readonly peopleService    = inject(PeopleService);
   private readonly transactionService = inject(TransactionService);
   private readonly entryService     = inject(EntryService);
+  private readonly supabase         = inject(SupabaseService);
+  private readonly auth             = inject(AuthService);
   private readonly logger           = inject(LoggingService);
   private readonly toast            = inject(ToastService);
+
+  private get ownerId(): string { return this.auth.currentUser!.id; }
 
   // ── data ─────────────────────────────────────────────────────────────────
   readonly goals      = signal<Goal[]>([]);
   readonly categories = signal<Category[]>([]);
   readonly people     = signal<People[]>([]);
   readonly spentMap   = signal<Record<string, Record<string, number>>>({});
+  // rateioTotals: monthId → total rateio amount
+  readonly rateioTotals = signal<Record<string, number>>({});
 
   readonly loading = signal(false);
   readonly saving  = signal(false);
@@ -79,6 +111,34 @@ export class GoalsComponent implements OnInit {
   readonly editingId      = signal<string | null>(null);
   readonly deletingId     = signal<string | null>(null);
   readonly expandedGoalId = signal<string | null>(null);
+
+  // ── Detail modal ──────────────────────────────────────────────────────────
+  readonly detailOpen      = signal(false);
+  readonly detailCard      = signal<GoalCard | null>(null);
+  readonly detailCell      = signal<MonthCell | null>(null);
+  readonly detailTab       = signal<'despesas' | 'rateio'>('despesas');
+  readonly detailTxs       = signal<DetailTx[]>([]);
+  readonly detailRateio    = signal<RateioEntry[]>([]);
+  readonly detailLoading   = signal(false);
+
+  // rateio picker
+  readonly pickerOpen      = signal(false);
+  readonly pickerYear      = signal(new Date().getFullYear());
+  readonly pickerMonth     = signal(new Date().getMonth() + 1);
+  readonly pickerEntries   = signal<PickerEntry[]>([]);
+  readonly pickerLoading   = signal(false);
+  readonly pickerLabel     = computed(() => `${MONTHS_PT[this.pickerMonth() - 1]}/${this.pickerYear()}`);
+
+  prevPickerMonth(): void {
+    if (this.pickerMonth() === 1) { this.pickerYear.update(y => y - 1); this.pickerMonth.set(12); }
+    else this.pickerMonth.update(m => m - 1);
+    this.loadRateioPicker();
+  }
+  nextPickerMonth(): void {
+    if (this.pickerMonth() === 12) { this.pickerYear.update(y => y + 1); this.pickerMonth.set(1); }
+    else this.pickerMonth.update(m => m + 1);
+    this.loadRateioPicker();
+  }
 
   // ── header month navigator ────────────────────────────────────────────────
   readonly navYear  = signal(new Date().getFullYear());
@@ -117,9 +177,10 @@ export class GoalsComponent implements OnInit {
 
   // ── computed cards ───────────────────────────────────────────────────────
   readonly goalCards = computed<GoalCard[]>(() => {
-    const spent = this.spentMap();
-    const cats  = this.categories();
-    const ppl   = this.people();
+    const spent    = this.spentMap();
+    const rateios  = this.rateioTotals();
+    const cats     = this.categories();
+    const ppl      = this.people();
 
     return this.goals().map(goal => {
       const months = (goal.months ?? []).slice().sort((a, b) =>
@@ -130,10 +191,12 @@ export class GoalsComponent implements OnInit {
       const cells: MonthCell[] = months.map(m => {
         const key = `${m.year}-${m.month}`;
         const s = (spent[key] ?? {})[ref] ?? 0;
-        const progress = m.amount > 0 ? Math.min((s / m.amount) * 100, 100) : 0;
+        const rateio = m.id ? (rateios[m.id] ?? 0) : 0;
+        const net = Math.max(0, s - rateio);
+        const progress = m.amount > 0 ? Math.min((net / m.amount) * 100, 100) : 0;
         return {
           year: m.year, month: m.month, amount: m.amount,
-          spent: s, progress, exceeded: s > m.amount,
+          spent: s, rateio, progress, exceeded: net > m.amount,
           label: `${MONTHS_PT[m.month - 1]}/${String(m.year).slice(2)}`,
           monthId: m.id,
         };
@@ -208,10 +271,10 @@ export class GoalsComponent implements OnInit {
   private load(): void {
     this.loading.set(true);
     this.goalService.getAll()
-      .then(goals => {
+      .then(async goals => {
         this.goals.set(goals);
         this.loading.set(false);
-        this.loadSpent(goals);
+        await Promise.all([this.loadSpent(goals), this.loadRateioTotals(goals)]);
       })
       .catch(err => { this.logger.error('Failed to load goals', err); this.loading.set(false); });
   }
@@ -379,4 +442,177 @@ export class GoalsComponent implements OnInit {
   }
 
   trackByGoalId(_: number, card: GoalCard): string { return card.goal.id; }
+
+  sumAmounts(items: { amount: number }[]): number {
+    return items.reduce((acc, i) => acc + i.amount, 0);
+  }
+
+  // ── Rateio totals (global load) ───────────────────────────────────────────
+  private async loadRateioTotals(goals: Goal[]): Promise<void> {
+    const monthIds = goals.flatMap(g => (g.months ?? []).map(m => m.id).filter(Boolean)) as string[];
+    if (!monthIds.length) return;
+
+    const { data, error } = await this.supabase.client
+      .from('goal_month_rateio')
+      .select('goal_month_id, entry_id, entries(amount)')
+      .in('goal_month_id', monthIds)
+      .eq('owner_id', this.ownerId);
+
+    if (error) { this.logger.error('Failed to load rateio totals', error); return; }
+
+    const totals: Record<string, number> = {};
+    for (const row of data ?? []) {
+      const amt = (row as any).entries?.amount ?? 0;
+      totals[row.goal_month_id] = (totals[row.goal_month_id] ?? 0) + amt;
+    }
+    this.rateioTotals.set(totals);
+  }
+
+  // ── Detail modal ──────────────────────────────────────────────────────────
+  openDetail(card: GoalCard, cell: MonthCell): void {
+    this.detailCard.set(card);
+    this.detailCell.set(cell);
+    this.detailTab.set('despesas');
+    this.detailTxs.set([]);
+    this.detailRateio.set([]);
+    this.detailOpen.set(true);
+    this._loadDetailTxs(card, cell);
+    this._loadDetailRateio(cell);
+  }
+
+  closeDetail(): void {
+    this.detailOpen.set(false);
+    this.pickerOpen.set(false);
+  }
+
+  private async _loadDetailTxs(card: GoalCard, cell: MonthCell): Promise<void> {
+    this.detailLoading.set(true);
+    const startDate = `${cell.year}-${String(cell.month).padStart(2, '0')}-01`;
+    const endDate   = new Date(cell.year, cell.month, 0).toISOString().split('T')[0];
+
+    const ref     = card.goal.type === 'category' ? 'category_id' : 'person_id';
+    const refVal  = card.goal.type === 'category' ? card.goal.categoryId : card.goal.personId;
+
+    const [txRes, entryRes] = await Promise.all([
+      this.supabase.client
+        .from('transactions')
+        .select('id, description, amount, date')
+        .eq('owner_id', this.ownerId)
+        .eq(ref, refVal)
+        .gte('date', startDate)
+        .lte('date', endDate)
+        .order('date', { ascending: true }),
+      this.supabase.client
+        .from('entries')
+        .select('id, description, amount, date')
+        .eq('owner_id', this.ownerId)
+        .eq(ref, refVal)
+        .gte('date', startDate)
+        .lte('date', endDate)
+        .order('date', { ascending: true }),
+    ]);
+
+    const txs: DetailTx[] = [
+      ...(txRes.data ?? []).map((r: any) => ({ ...r, source: 'transaction' as const })),
+      ...(entryRes.data ?? []).map((r: any) => ({ ...r, source: 'entry' as const })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+
+    this.detailTxs.set(txs);
+    this.detailLoading.set(false);
+  }
+
+  private async _loadDetailRateio(cell: MonthCell): Promise<void> {
+    if (!cell.monthId) return;
+
+    const { data, error } = await this.supabase.client
+      .from('goal_month_rateio')
+      .select('id, entry_id, entries(description, amount, date)')
+      .eq('goal_month_id', cell.monthId)
+      .eq('owner_id', this.ownerId);
+
+    if (error) { this.logger.error('Failed to load rateio', error); return; }
+
+    const rows: RateioEntry[] = (data ?? []).map((r: any) => ({
+      id: r.id,
+      entryId: r.entry_id,
+      description: r.entries?.description ?? '',
+      amount: r.entries?.amount ?? 0,
+      date: r.entries?.date ?? '',
+    }));
+    this.detailRateio.set(rows);
+  }
+
+  // ── Rateio picker ─────────────────────────────────────────────────────────
+  openPicker(): void {
+    const cell = this.detailCell();
+    if (cell) { this.pickerYear.set(cell.year); this.pickerMonth.set(cell.month); }
+    this.pickerOpen.set(true);
+    this.loadRateioPicker();
+  }
+
+  async loadRateioPicker(): Promise<void> {
+    this.pickerLoading.set(true);
+    const startDate = `${this.pickerYear()}-${String(this.pickerMonth()).padStart(2, '0')}-01`;
+    const endDate   = new Date(this.pickerYear(), this.pickerMonth(), 0).toISOString().split('T')[0];
+
+    const { data, error } = await this.supabase.client
+      .from('entries')
+      .select('id, description, amount, date')
+      .eq('owner_id', this.ownerId)
+      .gte('date', startDate)
+      .lte('date', endDate)
+      .order('date', { ascending: true });
+
+    if (error) { this.logger.error('Failed to load picker entries', error); this.pickerLoading.set(false); return; }
+
+    const existing = new Set(this.detailRateio().map(r => r.entryId));
+    this.pickerEntries.set((data ?? []).filter((r: any) => !existing.has(r.id)).map((r: any) => ({
+      id: r.id, description: r.description, amount: r.amount, date: r.date,
+    })));
+    this.pickerLoading.set(false);
+  }
+
+  async addRateio(entry: PickerEntry): Promise<void> {
+    const cell = this.detailCell();
+    if (!cell?.monthId) return;
+
+    const { data, error } = await this.supabase.client
+      .from('goal_month_rateio')
+      .insert({ goal_month_id: cell.monthId, entry_id: entry.id, owner_id: this.ownerId })
+      .select('id')
+      .single();
+
+    if (error) { this.toast.error('Erro ao adicionar rateio.'); return; }
+
+    this.detailRateio.update(list => [...list, {
+      id: data.id, entryId: entry.id,
+      description: entry.description, amount: entry.amount, date: entry.date,
+    }]);
+    this.pickerEntries.update(list => list.filter(e => e.id !== entry.id));
+    this._refreshRateioTotal(cell.monthId!);
+  }
+
+  async removeRateio(row: RateioEntry): Promise<void> {
+    const cell = this.detailCell();
+    const { error } = await this.supabase.client
+      .from('goal_month_rateio')
+      .delete()
+      .eq('id', row.id);
+
+    if (error) { this.toast.error('Erro ao remover rateio.'); return; }
+
+    this.detailRateio.update(list => list.filter(r => r.id !== row.id));
+    if (cell?.monthId) this._refreshRateioTotal(cell.monthId);
+  }
+
+  private async _refreshRateioTotal(monthId: string): Promise<void> {
+    const { data } = await this.supabase.client
+      .from('goal_month_rateio')
+      .select('entries(amount)')
+      .eq('goal_month_id', monthId)
+      .eq('owner_id', this.ownerId);
+
+    const total = (data ?? []).reduce((acc: number, r: any) => acc + (r.entries?.amount ?? 0), 0);
+    this.rateioTotals.update(m => ({ ...m, [monthId]: total }));
+  }
 }

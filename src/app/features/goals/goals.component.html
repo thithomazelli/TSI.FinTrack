@@ -144,18 +144,26 @@
                   <th>Mês</th>
                   <th class="text-right">Limite</th>
                   <th class="text-right">Gasto</th>
+                  <th class="text-right">Rateio</th>
                   <th class="text-right">Restante</th>
                   <th class="text-right">%</th>
                 </tr>
               </thead>
               <tbody>
                 @for (cell of card.cells; track cell.label) {
-                  <tr [class.exceeded-row]="cell.exceeded">
+                  <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
                     <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
+                    <td class="text-right">
+                      @if (cell.rateio > 0) {
+                        <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
+                      } @else {
+                        <span class="text-muted">—</span>
+                      }
+                    </td>
                     <td class="text-right" [class.negative]="cell.exceeded">
-                      R$ {{ (cell.amount - cell.spent) | number:'1.2-2' }}
+                      R$ {{ (cell.amount - cell.spent + cell.rateio) | number:'1.2-2' }}
                     </td>
                     <td class="text-right">
                       <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
@@ -176,15 +184,23 @@
                   <th>Mês</th>
                   <th class="text-right">Limite</th>
                   <th class="text-right">Gasto</th>
+                  <th class="text-right">Rateio</th>
                   <th class="text-right">%</th>
                 </tr>
               </thead>
               <tbody>
                 @for (cell of card.cells; track cell.label) {
-                  <tr [class.exceeded-row]="cell.exceeded">
+                  <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
                     <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
+                    <td class="text-right">
+                      @if (cell.rateio > 0) {
+                        <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
+                      } @else {
+                        <span class="text-muted">—</span>
+                      }
+                    </td>
                     <td class="text-right">
                       <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
                         {{ cell.progress | number:'1.0-0' }}%
@@ -216,6 +232,166 @@
       <button class="btn btn-secondary" (click)="cancelDelete()">Cancelar</button>
       <button class="btn btn-danger" (click)="confirmDelete()">Excluir</button>
     </div>
+  </div>
+}
+
+<!-- Detail modal -->
+@if (detailOpen()) {
+  <div class="modal-backdrop" (click)="closeDetail()"></div>
+  <div class="modal goal-detail-modal" (click)="$event.stopPropagation()"
+       tsiModalKey [tsiModalKeyEscape]="closeDetail.bind(this)">
+    <div class="modal-header">
+      <h3 class="modal-title">
+        {{ detailCard()?.goal?.name }} — {{ detailCell()?.label }}
+      </h3>
+      <button class="modal-close" (click)="closeDetail()">✕</button>
+    </div>
+
+    <!-- tabs -->
+    <div class="detail-tabs">
+      <button class="detail-tab" [class.active]="detailTab() === 'despesas'" (click)="detailTab.set('despesas')">
+        Despesas
+      </button>
+      <button class="detail-tab" [class.active]="detailTab() === 'rateio'" (click)="detailTab.set('rateio')">
+        Rateio
+        @if (detailRateio().length > 0) {
+          <span class="tab-count">{{ detailRateio().length }}</span>
+        }
+      </button>
+    </div>
+
+    @if (detailLoading()) {
+      <p class="detail-loading">Carregando...</p>
+    } @else {
+
+      <!-- Despesas tab -->
+      @if (detailTab() === 'despesas') {
+        @if (detailTxs().length === 0) {
+          <p class="detail-empty">Nenhuma despesa encontrada.</p>
+        } @else {
+          <div class="detail-scroll">
+            <table class="detail-table">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th class="text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (tx of detailTxs(); track tx.id) {
+                  <tr>
+                    <td class="date-col">{{ tx.date | slice:0:10 }}</td>
+                    <td>{{ tx.description }}</td>
+                    <td class="text-right amount-col">R$ {{ tx.amount | number:'1.2-2' }}</td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="2">Total</td>
+                  <td class="text-right">
+                    R$ {{ sumAmounts(detailTxs()) | number:'1.2-2' }}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        }
+      }
+
+      <!-- Rateio tab -->
+      @if (detailTab() === 'rateio') {
+        <div class="rateio-info">
+          Entradas vinculadas cujo valor será deduzido do gasto da meta.
+        </div>
+
+        @if (detailRateio().length === 0) {
+          <p class="detail-empty">Nenhum rateio vinculado.</p>
+        } @else {
+          <div class="detail-scroll">
+            <table class="detail-table">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th class="text-right">Valor</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of detailRateio(); track row.id) {
+                  <tr>
+                    <td class="date-col">{{ row.date | slice:0:10 }}</td>
+                    <td>{{ row.description }}</td>
+                    <td class="text-right amount-col green">R$ {{ row.amount | number:'1.2-2' }}</td>
+                    <td class="action-col">
+                      <button class="btn-remove" (click)="removeRateio(row)" title="Remover">✕</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="2">Total deduzido</td>
+                  <td class="text-right green">
+                    R$ {{ sumAmounts(detailRateio()) | number:'1.2-2' }}
+                  </td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        }
+
+        <button class="btn btn-secondary btn-sm rateio-add-btn" (click)="openPicker()">
+          + Adicionar entrada
+        </button>
+
+        <!-- picker -->
+        @if (pickerOpen()) {
+          <div class="rateio-picker">
+            <div class="picker-header">
+              <button class="nav-arrow" (click)="prevPickerMonth()">‹</button>
+              <span class="picker-month-label">{{ pickerLabel() }}</span>
+              <button class="nav-arrow" (click)="nextPickerMonth()">›</button>
+              <button class="picker-close" (click)="pickerOpen.set(false)">✕</button>
+            </div>
+
+            @if (pickerLoading()) {
+              <p class="detail-loading">Carregando entradas...</p>
+            } @else if (pickerEntries().length === 0) {
+              <p class="detail-empty">Nenhuma entrada disponível.</p>
+            } @else {
+              <div class="picker-scroll">
+                <table class="detail-table">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Descrição</th>
+                      <th class="text-right">Valor</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (e of pickerEntries(); track e.id) {
+                      <tr>
+                        <td class="date-col">{{ e.date | slice:0:10 }}</td>
+                        <td>{{ e.description }}</td>
+                        <td class="text-right amount-col">R$ {{ e.amount | number:'1.2-2' }}</td>
+                        <td class="action-col">
+                          <button class="btn btn-primary btn-xs" (click)="addRateio(e)">+</button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+        }
+      }
+    }
   </div>
 }
 
