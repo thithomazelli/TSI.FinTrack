@@ -855,8 +855,8 @@ export class OpenFinanceComponent implements OnInit {
         })),
       ];
 
-      // Sort: amount proximity first, then installment number match (0=exact), then date diff
-      results.sort((a, b) => a.amountDiff - b.amountDiff || a.score - b.score || a.dateDiff - b.dateDiff);
+      // Sort: installment number match first (0=exact), then amount proximity, then date diff
+      results.sort((a, b) => a.score - b.score || a.amountDiff - b.amountDiff || a.dateDiff - b.dateDiff);
       this.linkResults.set(results);
     } catch {
       this.toast.error('Erro ao buscar transações');
