@@ -751,9 +751,9 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   letter-spacing: 0.04em;
   margin-bottom: 0.5rem;
 }
-.confirmed-link-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-size: 0.85rem; padding: 0.2rem 0; }
-.confirmed-link-label { color: var(--color-text-2); flex-shrink: 0; }
-.confirmed-link-value { font-weight: 500; text-align: right; }
+.confirmed-link-row { display: grid; grid-template-columns: 7rem 1fr; align-items: baseline; gap: 0.5rem; font-size: 0.85rem; padding: 0.2rem 0; }
+.confirmed-link-label { color: var(--color-text-2); }
+.confirmed-link-value { font-weight: 500; }
 .confirmed-link-actions { margin-top: 0.6rem; display: flex; gap: 0.5rem; }
 .confirmed-link-btn {
   font-size: 0.78rem;

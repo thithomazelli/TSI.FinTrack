@@ -479,15 +479,15 @@
                     </select>
                   }
                   <label class="field-label">Fatura</label>
-                  @if ((modalTx()!.installment_total ?? 1) > 1) {
+                  @if (parseInstallment(modalTx()!); as inst) {
                     <div class="create-dest-hint" style="margin-top:0.3rem">
-                      {{ modalTx()!.installment_total }}x — parcelas seguintes lançadas nos meses consecutivos.
+                      {{ inst.total }}x — parcelas seguintes lançadas nos meses consecutivos.
                     </div>
                   }
                 </div>
 
                 <!-- Sibling installments table -->
-                @if ((modalTx()!.installment_total ?? 1) > 1) {
+                @if (parseInstallment(modalTx()!); as inst) {
                   <div class="siblings-section">
                     <div class="siblings-title">
                       Parcelas encontradas no Open Finance
@@ -512,14 +512,14 @@
                             <!-- Current (clicked) installment — always confirmed, no checkbox -->
                             <tr class="siblings-row siblings-row--current">
                               <td><input type="checkbox" checked disabled /></td>
-                              <td>{{ modalTx()!.installment_number }}/{{ modalTx()!.installment_total }}</td>
+                              <td>{{ inst.number }}/{{ inst.total }}</td>
                               <td>{{ modalTx()!.date | date:'dd/MM/yy' }}</td>
                               <td class="text-right">R$ {{ modalTx()!.amount | number:'1.2-2' }}</td>
                             </tr>
                             @for (sib of siblingInstallments(); track sib.id) {
                               <tr class="siblings-row" [class.siblings-row--unchecked]="!sib.selected">
                                 <td><input type="checkbox" [checked]="sib.selected" (change)="toggleSibling(sib.id)" /></td>
-                                <td>{{ sib.installmentNumber }}/{{ modalTx()!.installment_total }}</td>
+                                <td>{{ sib.installmentNumber }}/{{ inst.total }}</td>
                                 <td>{{ sib.date | date:'dd/MM/yy' }}</td>
                                 <td class="text-right">R$ {{ sib.amount | number:'1.2-2' }}</td>
                               </tr>

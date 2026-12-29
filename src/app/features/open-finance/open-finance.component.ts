@@ -457,7 +457,7 @@ export class OpenFinanceComponent implements OnInit {
       this.createForm.set({ description: tx.description, amount: tx.amount, date: tx.date, entryTypeId: this.entryTypes[0].id, categoryId: '', billYear: now.getFullYear(), billMonth: now.getMonth() + 1 });
       if (tx.credit_card_id) {
         this._loadOpenBills(tx.credit_card_id);
-        if ((tx.installment_total ?? 1) > 1) this._loadSiblingInstallments(tx);
+        if (this.parseInstallment(tx)) this._loadSiblingInstallments(tx);
       }
     }
     if (tab === 'link') {
@@ -631,25 +631,37 @@ export class OpenFinanceComponent implements OnInit {
   async _loadSiblingInstallments(tx: PluggyTx) {
     this.siblingInstallmentsLoading.set(true);
     try {
-      const { data } = await this.db
+      let query = this.db
         .from('pluggy_transactions')
         .select('id, installment_number, description, amount, date')
         .eq('credit_card_id', tx.credit_card_id)
-        .eq('installment_total', tx.installment_total)
         .eq('amount', tx.amount)
         .neq('id', tx.id)
-        .in('status', ['PENDING', 'MATCHED'])
-        .order('installment_number', { ascending: true });
+        .in('status', ['PENDING', 'MATCHED', 'CONFIRMED']);
+
+      if (tx.installment_total) {
+        // structured installment fields available
+        query = query.eq('installment_total', tx.installment_total);
+      } else {
+        // installment info only in description — match by description prefix (strip trailing "NN/NN")
+        const prefix = tx.description.replace(/\s*\d{1,3}\/\d{1,3}$/, '').trim();
+        query = query.ilike('description', `${prefix}%`);
+      }
+
+      const { data } = await query.order('date', { ascending: true });
 
       this.siblingInstallments.set(
-        (data ?? []).map((r: any) => ({
-          id: r.id,
-          installmentNumber: r.installment_number ?? 0,
-          description: r.description,
-          amount: r.amount,
-          date: r.date,
-          selected: true,
-        }))
+        (data ?? []).map((r: any) => {
+          const parsed = this.parseInstallment(r);
+          return {
+            id: r.id,
+            installmentNumber: r.installment_number ?? parsed?.number ?? 0,
+            description: r.description,
+            amount: r.amount,
+            date: r.date,
+            selected: true,
+          };
+        })
       );
     } finally {
       this.siblingInstallmentsLoading.set(false);
@@ -669,7 +681,7 @@ export class OpenFinanceComponent implements OnInit {
       if (tx.credit_card_id) {
         this._loadOpenBills(tx.credit_card_id);
         this.siblingInstallments.set([]);
-        if ((tx.installment_total ?? 1) > 1) this._loadSiblingInstallments(tx);
+        if (this.parseInstallment(tx)) this._loadSiblingInstallments(tx);
       }
     }
   }
@@ -822,7 +834,9 @@ export class OpenFinanceComponent implements OnInit {
       const categoryId = form.categoryId || null;
 
       if (tx.credit_card_id) {
-        const totalInstallments = tx.installment_total ?? 1;
+        const parsed = this.parseInstallment(tx);
+        const totalInstallments = parsed?.total ?? tx.installment_total ?? 1;
+        const currentInstallmentNumber = parsed?.number ?? tx.installment_number ?? 1;
         const groupId = totalInstallments > 1 ? crypto.randomUUID() : undefined;
 
         // createdTxIds[i] = FinTrack transaction ID for installment (i+1)
@@ -836,9 +850,9 @@ export class OpenFinanceComponent implements OnInit {
           createdTxIds.push(txId);
         }
 
-        // Link the clicked Pluggy tx (installment 1) to the first created FinTrack tx
+        // Link the clicked Pluggy tx to its own installment slot
         await this.db.from('pluggy_transactions')
-          .update({ status: 'CONFIRMED', matched_tx_id: createdTxIds[0] })
+          .update({ status: 'CONFIRMED', matched_tx_id: createdTxIds[currentInstallmentNumber - 1] ?? createdTxIds[0] })
           .eq('id', tx.id);
         this.allTxs.update(list =>
           list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
@@ -958,6 +972,19 @@ export class OpenFinanceComponent implements OnInit {
     const { data: created, error } = await this.db.from('transactions').insert(payload).select('id').single();
     if (error) throw new Error(error.message);
     return created.id as string;
+  }
+
+  /** Extracts installment info from Pluggy tx — uses field if set, else parses description ("MERCA01/03" → {number:1, total:3}) */
+  parseInstallment(tx: PluggyTx): { number: number; total: number } | null {
+    if (tx.installment_number && tx.installment_total && tx.installment_total > 1) {
+      return { number: tx.installment_number, total: tx.installment_total };
+    }
+    const m = /(\d{1,3})\/(\d{1,3})$/.exec(tx.description?.trim() ?? '');
+    if (m) {
+      const num = parseInt(m[1], 10), tot = parseInt(m[2], 10);
+      if (tot > 1 && num <= tot) return { number: num, total: tot };
+    }
+    return null;
   }
 
   trackById(_: number, t: PluggyTx) { return t.id; }
