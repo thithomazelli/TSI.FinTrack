@@ -771,15 +771,26 @@ export class OpenFinanceComponent implements OnInit {
         fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
       }
 
+      // For installment txs, extract the installment number so we can boost exact matches
+      const pluggyInst = this.parseInstallment(tx);
+      const instNumOf = (desc: string): number | null => {
+        const m = /(\d{1,3})\/(\d{1,3})$/.exec(desc?.trim() ?? '');
+        return m ? parseInt(m[1], 10) : null;
+      };
+
       const results: FinTrackMatch[] = [
         ...fintrackTxs.map((t: any) => {
+          // For installment txs: use `date` (bill due_date) as reference, not purchase_date
+          const refDate = pluggyInst ? t.date : (t.purchase_date ?? t.date);
           const displayDate = t.purchase_date ?? t.date;
+          const instNum = instNumOf(t.description);
+          const instMatch = pluggyInst && instNum === pluggyInst.number ? 0 : (pluggyInst ? 1 : 0);
           return {
             id: t.id, kind: 'tx' as const,
             description: t.description, amount: t.amount, date: displayDate,
-            dateDiff: Math.abs((new Date(displayDate).getTime() - txDate.getTime()) / 86400000),
+            dateDiff: Math.abs((new Date(refDate).getTime() - txDate.getTime()) / 86400000),
             amountDiff: Math.abs(t.amount - tx.amount) / tx.amount * 100,
-            score: 0,
+            score: instMatch,
           };
         }),
         ...fintrackEntries.map((e: any) => ({
@@ -791,8 +802,8 @@ export class OpenFinanceComponent implements OnInit {
         })),
       ];
 
-      // Sort: amount proximity first, then date
-      results.sort((a, b) => a.amountDiff - b.amountDiff || a.dateDiff - b.dateDiff);
+      // Sort: amount proximity first, then installment number match (0=exact), then date diff
+      results.sort((a, b) => a.amountDiff - b.amountDiff || a.score - b.score || a.dateDiff - b.dateDiff);
       this.linkResults.set(results);
     } catch {
       this.toast.error('Erro ao buscar transações');
@@ -897,14 +908,25 @@ export class OpenFinanceComponent implements OnInit {
             return true;
           });
 
-          // Pick closest by amount diff then date diff
+          // Pick best: amount first, then installment number match, then date (using bill due_date)
+          const sibInst = this.parseInstallment(sib);
+          const instNumOf2 = (desc: string): number | null => {
+            const m2 = /(\d{1,3})\/(\d{1,3})$/.exec(desc?.trim() ?? '');
+            return m2 ? parseInt(m2[1], 10) : null;
+          };
+
           let best: FinTrackMatch | null = null;
           for (const c of candidates) {
+            const refDate    = c.date; // use bill due_date for installment matching
             const displayDate = c.purchase_date ?? c.date;
             const amountDiff = Math.abs(c.amount - sib.amount) / (sib.amount || 1) * 100;
-            const dateDiff   = Math.abs((new Date(displayDate).getTime() - sibDate.getTime()) / 86400000);
-            const candidate: FinTrackMatch = { id: c.id, kind: 'tx', description: c.description, amount: c.amount, date: displayDate, dateDiff, amountDiff, score: 0 };
-            if (!best || amountDiff < best.amountDiff || (amountDiff === best.amountDiff && dateDiff < best.dateDiff)) {
+            const dateDiff   = Math.abs((new Date(refDate).getTime() - sibDate.getTime()) / 86400000);
+            const instNum    = instNumOf2(c.description);
+            const instScore  = sibInst && instNum === sibInst.number ? 0 : 1;
+            const candidate: FinTrackMatch = { id: c.id, kind: 'tx', description: c.description, amount: c.amount, date: displayDate, dateDiff, amountDiff, score: instScore };
+            if (!best || amountDiff < best.amountDiff
+              || (amountDiff === best.amountDiff && instScore < best.score)
+              || (amountDiff === best.amountDiff && instScore === best.score && dateDiff < best.dateDiff)) {
               best = candidate;
             }
           }
