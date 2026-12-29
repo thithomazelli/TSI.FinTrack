@@ -936,12 +936,15 @@ export class OpenFinanceComponent implements OnInit {
       const siblingTxs: PluggyTx[] = (siblings ?? []) as PluggyTx[];
 
       // 2. Load all FinTrack candidates from the SAME series as currentMatch (by description prefix).
-      //    This avoids picking unrelated txs that happen to share the same amount/date range.
+      //    Exclude already-linked txs and those with bill dates before the current Pluggy tx date
+      //    (past installments already confirmed) to prevent false matches.
       const ftDescPrefix = currentMatch.description.replace(/[\s\-–]+\d{1,3}\/\d{1,3}$/, '').trim();
       const { data: ftSeries } = await this.db.from('transactions')
         .select('id, description, amount, date, purchase_date')
         .eq('credit_card_id', currentTx.credit_card_id)
         .ilike('description', `${ftDescPrefix}%`)
+        .is('pluggy_transaction_id', null)   // exclude already-linked
+        .gte('date', currentTx.date)         // only same or future bill dates
         .limit(50);
       const ftPool: any[] = ftSeries ?? [];
 
