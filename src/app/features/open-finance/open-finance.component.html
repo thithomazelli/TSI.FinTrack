@@ -496,17 +496,21 @@
                   <label class="field-label">Categoria</label>
                 </div>
               }
-              <div class="field">
-                <select class="field-input"
-                        [ngModel]="createForm().personId"
-                        (ngModelChange)="patchCreateForm({ personId: $event })">
-                  <option value=""> </option>
-                  @for (p of people(); track p.id) {
-                    <option [value]="p.id">{{ p.name }}</option>
-                  }
-                </select>
-                <label class="field-label">Pessoa</label>
-              </div>
+              @if (people().length > 0) {
+                <div class="person-picker">
+                  <span class="person-picker-label">Pessoas</span>
+                  <div class="person-picker-chips">
+                    @for (p of people(); track p.id) {
+                      <button type="button"
+                              class="person-chip"
+                              [class.selected]="createForm().personIds.includes(p.id)"
+                              (click)="togglePerson(p.id)">
+                        {{ p.name }}
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
             </div>
 
             <div class="create-dest">
