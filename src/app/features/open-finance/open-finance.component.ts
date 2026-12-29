@@ -907,11 +907,11 @@ export class OpenFinanceComponent implements OnInit {
         .neq('id', currentTx.id)
         .in('status', ['PENDING', 'MATCHED']);
 
+      // Always match by description prefix to avoid false positives from same-amount txs
+      const descPrefix = currentTx.description.replace(/\s*\d{1,3}\/\d{1,3}$/, '').trim();
+      query = query.ilike('description', `${descPrefix}%`);
       if (currentTx.installment_total) {
         query = query.eq('installment_total', currentTx.installment_total);
-      } else {
-        const prefix = currentTx.description.replace(/\s*\d{1,3}\/\d{1,3}$/, '').trim();
-        query = query.ilike('description', `${prefix}%`);
       }
 
       const { data: siblings } = await query.order('date', { ascending: true });
