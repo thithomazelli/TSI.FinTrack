@@ -103,6 +103,19 @@ export class TransactionService {
     return (data ?? []).map((r: any) => this.toModel(r));
   }
 
+  async getOrphan(): Promise<Transaction[]> {
+    const { data, error } = await this.supabase.client
+      .from(TABLE)
+      .select('*')
+      .eq('owner_id', this.ownerId)
+      .is('account_id', null)
+      .is('credit_card_id', null)
+      .order('date', { ascending: false })
+      .range(0, 999);
+    if (error) throw error;
+    return (data ?? []).map((r: any) => this.toModel(r));
+  }
+
   async create(payload: CreateTransactionPayload): Promise<Transaction[]> {
     this.logger.info('Creating transaction', payload.description);
     const ownerId = this.ownerId;

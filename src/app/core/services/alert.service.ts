@@ -37,7 +37,7 @@ export class AlertService {
     const prevYear = month === 1 ? year - 1 : year;
     const todayStr = new Date().toISOString().split('T')[0];
 
-    const [transactions, prevTransactions, entries, goals, categories, cards, bills, overdueEntries] = await Promise.all([
+    const [transactions, prevTransactions, entries, goals, categories, cards, bills, overdueEntries, orphanEntries, orphanTransactions] = await Promise.all([
       this.transactionService.getByMonth({ year, month }),
       this.transactionService.getByMonth({ year: prevYear, month: prevMonth }),
       this.entryService.getByMonth({ year, month }),
@@ -46,9 +46,11 @@ export class AlertService {
       this.cardService.getAll(false),
       this.billService.getByMonth(year, month),
       this.entryService.getOverdueProjected(todayStr),
+      this.entryService.getOrphan(),
+      this.transactionService.getOrphan(),
     ]);
 
-    return this.compute(year, month, transactions, prevTransactions, entries, goals, categories, cards, bills, overdueEntries);
+    return this.compute(year, month, transactions, prevTransactions, entries, goals, categories, cards, bills, overdueEntries, orphanEntries, orphanTransactions);
   }
 
   private compute(
@@ -61,7 +63,9 @@ export class AlertService {
     categories: Category[],
     cards: CreditCard[],
     bills: CreditCardBill[],
-    overdueEntries: Entry[] = []
+    overdueEntries: Entry[] = [],
+    orphanEntries: Entry[] = [],
+    orphanTransactions: Transaction[] = []
   ): Alert[] {
     const alerts: Alert[] = [];
     const today = new Date();
@@ -137,7 +141,24 @@ export class AlertService {
       });
     }
 
-    // 4. Upcoming due dates (credit card bills) — within 3 and 7 days
+    // 4. Orphan entries/transactions — no account linked
+    const totalOrphan = orphanEntries.length + orphanTransactions.length;
+    if (totalOrphan > 0) {
+      const totalAmount = orphanEntries.reduce((s, e) => s + e.amount, 0) - orphanTransactions.reduce((s, t) => s + t.amount, 0);
+      const examples = [...orphanEntries, ...orphanTransactions]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 2)
+        .map((r) => r.description)
+        .join(', ');
+      alerts.push({
+        id: 'orphan-records',
+        level: 'warning',
+        title: `${totalOrphan} lançamento(s) sem conta vinculada`,
+        detail: `Impacto no saldo: R$ ${totalAmount >= 0 ? '+' : ''}${totalAmount.toFixed(2).replace('.', ',')} — Ex: ${examples}`,
+      });
+    }
+
+    // 5. Upcoming due dates (credit card bills) — within 3 and 7 days
     for (const bill of bills) {
       if (bill.status === BillStatus.Paid) continue;
       if (!bill.dueDate) continue;
