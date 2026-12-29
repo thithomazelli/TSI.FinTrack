@@ -107,6 +107,14 @@ export class GoalsComponent implements OnInit {
   readonly formDefaultLimit = signal<number | null>(null);
   readonly saveAttempted    = signal(false);
 
+  readonly monthCount = computed(() => {
+    let y = this.formStartYear(), m = this.formStartMonth();
+    const endY = this.formEndYear(), endM = this.formEndMonth();
+    let count = 0;
+    while ((y < endY || (y === endY && m <= endM)) && count < 600) { count++; m++; if (m > 12) { m = 1; y++; } }
+    return count;
+  });
+
   // ── computed cards ───────────────────────────────────────────────────────
   readonly goalCards = computed<GoalCard[]>(() => {
     const spent = this.spentMap();

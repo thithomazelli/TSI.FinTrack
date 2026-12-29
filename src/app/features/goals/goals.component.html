@@ -284,9 +284,11 @@
       <div class="period-block">
         <label class="period-label">Início</label>
         <div class="period-selects">
-          <select class="period-select" [value]="formStartMonth()" (change)="formStartMonth.set(+$any($event.target).value)">
+          <select class="period-select"
+                  [ngModel]="formStartMonth()"
+                  (ngModelChange)="formStartMonth.set(+$event)">
             @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
-              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+              <option [ngValue]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
             }
           </select>
           <input class="period-year-input" type="number" [value]="formStartYear()" (input)="formStartYear.set(+$any($event.target).value)" />
@@ -296,9 +298,11 @@
       <div class="period-block">
         <label class="period-label">Término</label>
         <div class="period-selects">
-          <select class="period-select" [value]="formEndMonth()" (change)="formEndMonth.set(+$any($event.target).value)">
+          <select class="period-select"
+                  [ngModel]="formEndMonth()"
+                  (ngModelChange)="formEndMonth.set(+$event)">
             @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
-              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+              <option [ngValue]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
             }
           </select>
           <input class="period-year-input" type="number" [value]="formEndYear()" (input)="formEndYear.set(+$any($event.target).value)" />
@@ -313,7 +317,14 @@
              (input)="formDefaultLimit.set(+$any($event.target).value)" />
       <label class="field-label">Limite mensal (R$)</label>
     </div>
-    <p class="form-hint">O limite será aplicado igualmente a todos os meses do período. Você pode ajustar cada mês individualmente depois.</p>
+    <p class="form-hint">
+      @if (monthCount() > 0) {
+        {{ monthCount() }} {{ monthCount() === 1 ? 'mês será criado' : 'meses serão criados' }} com R$ {{ formDefaultLimit() | number:'1.0-0' }} cada.
+        Você pode ajustar cada mês individualmente depois.
+      } @else {
+        Término deve ser igual ou posterior ao início.
+      }
+    </p>
 
     <div class="modal-actions">
       <button class="btn btn-ghost" (click)="closeForm()">Cancelar</button>
