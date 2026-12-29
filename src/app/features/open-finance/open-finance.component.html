@@ -383,7 +383,7 @@
               <div class="link-filters">
                 @if (linkBillOptions().length > 0) {
                   <div class="link-filter-group">
-                    <label class="link-filter-label">Fatura</label>
+                    <label class="link-filter-label">{{ modalTx()!.credit_card_id ? 'Fatura' : 'Mês' }}</label>
                     <select class="link-filter-select"
                             [ngModel]="linkBillFilter()"
                             (ngModelChange)="changeBillFilter($event)">

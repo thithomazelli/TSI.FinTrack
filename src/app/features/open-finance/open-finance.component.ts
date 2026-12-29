@@ -797,30 +797,102 @@ export class OpenFinanceComponent implements OnInit {
         fintrackTxs = (byBill ?? []).filter((t: any) => !linkedTxIds.has(t.id));
 
       } else if (tx.credit_card_id === null) {
-        this.linkBillOptions.set([]);
-        this.linkBillFilter.set('');
-
-        const from = new Date(txDate); from.setDate(from.getDate() - 7);
-        const to   = new Date(txDate); to.setDate(to.getDate() + 7);
+        const MPTS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+        const toMonthKey = (d: string) => {
+          const dt = new Date(d + 'T12:00:00');
+          return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+        };
+        const toMonthLabel = (key: string) => {
+          const [y, m] = key.split('-').map(Number);
+          return `${MPTS[m - 1]}/${String(y).slice(2)}`;
+        };
+        const defaultMonth = `${txDate.getFullYear()}-${String(txDate.getMonth() + 1).padStart(2, '0')}`;
 
         if (tx.type === 'DEBIT' && tx.account_id) {
-          const { data } = await this.db.from('transactions')
-            .select('id, description, amount, date, account_id')
+          // Build month options from all available debit transactions of this account
+          const { data: allTxs } = await this.db.from('transactions')
+            .select('id, date')
             .eq('account_id', tx.account_id)
             .is('credit_card_id', null)
-            .gte('date', fmt(from)).lte('date', fmt(to))
-            .order('date', { ascending: false })
-            .limit(100);
-          fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+            .order('date', { ascending: false });
+
+          const monthSet = new Map<string, string>();
+          for (const t of allTxs ?? []) {
+            const key = toMonthKey(t.date);
+            if (!monthSet.has(key)) monthSet.set(key, toMonthLabel(key));
+          }
+          const opts = Array.from(monthSet.entries())
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .map(([value, label]) => ({ label, value }));
+          this.linkBillOptions.set(opts);
+
+          const activeMonth = this.linkBillFilter() || (opts.some(o => o.value === defaultMonth) ? defaultMonth : (opts[0]?.value ?? defaultMonth));
+          this.linkBillFilter.set(activeMonth);
+
+          if (!ignoreMonthFilter) {
+            const [bY, bM] = activeMonth.split('-').map(Number);
+            const monthStart = fmt(new Date(bY, bM - 1, 1));
+            const monthEnd   = fmt(new Date(bY, bM, 0));
+            const { data } = await this.db.from('transactions')
+              .select('id, description, amount, date, account_id')
+              .eq('account_id', tx.account_id)
+              .is('credit_card_id', null)
+              .gte('date', monthStart).lte('date', monthEnd)
+              .order('date', { ascending: false })
+              .limit(200);
+            fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+          } else {
+            const { data } = await this.db.from('transactions')
+              .select('id, description, amount, date, account_id')
+              .eq('account_id', tx.account_id)
+              .is('credit_card_id', null)
+              .order('date', { ascending: false })
+              .limit(500);
+            fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+          }
 
         } else if (tx.type === 'CREDIT' && tx.account_id) {
-          const { data } = await this.db.from('entries')
-            .select('id, description, amount, date, account_id')
+          // Build month options from all available entries of this account
+          const { data: allEntries } = await this.db.from('entries')
+            .select('id, date')
             .eq('account_id', tx.account_id)
-            .gte('date', fmt(from)).lte('date', fmt(to))
-            .order('date', { ascending: false })
-            .limit(100);
-          fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+            .order('date', { ascending: false });
+
+          const monthSet = new Map<string, string>();
+          for (const e of allEntries ?? []) {
+            const key = toMonthKey(e.date);
+            if (!monthSet.has(key)) monthSet.set(key, toMonthLabel(key));
+          }
+          const opts = Array.from(monthSet.entries())
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .map(([value, label]) => ({ label, value }));
+          this.linkBillOptions.set(opts);
+
+          const activeMonth = this.linkBillFilter() || (opts.some(o => o.value === defaultMonth) ? defaultMonth : (opts[0]?.value ?? defaultMonth));
+          this.linkBillFilter.set(activeMonth);
+
+          if (!ignoreMonthFilter) {
+            const [bY, bM] = activeMonth.split('-').map(Number);
+            const monthStart = fmt(new Date(bY, bM - 1, 1));
+            const monthEnd   = fmt(new Date(bY, bM, 0));
+            const { data } = await this.db.from('entries')
+              .select('id, description, amount, date, account_id')
+              .eq('account_id', tx.account_id)
+              .gte('date', monthStart).lte('date', monthEnd)
+              .order('date', { ascending: false })
+              .limit(200);
+            fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+          } else {
+            const { data } = await this.db.from('entries')
+              .select('id, description, amount, date, account_id')
+              .eq('account_id', tx.account_id)
+              .order('date', { ascending: false })
+              .limit(500);
+            fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+          }
+        } else {
+          this.linkBillOptions.set([]);
+          this.linkBillFilter.set('');
         }
       }
 
