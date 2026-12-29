@@ -146,6 +146,31 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   openOrphanModal(): void { this.showOrphanModal.set(true); }
   closeOrphanModal(): void { this.showOrphanModal.set(false); }
 
+  openOrphanEntry(e: Entry): void {
+    this.closeOrphanModal();
+    const safe: Entry = { ...e, labels: e.labels ?? [] };
+    const item: MovimentoItem = {
+      kind: 'entry', id: safe.id, date: safe.date, purchaseDate: null,
+      description: safe.description, displayDescription: safe.description,
+      amount: safe.amount, status: (safe.status ?? 'REALIZED') as any,
+      accountId: safe.accountId, typeId: safe.typeId, position: safe.position,
+      pluggyLinked: false, raw: safe,
+    };
+    this.openEdit(item);
+  }
+
+  openOrphanTransaction(t: Transaction): void {
+    this.closeOrphanModal();
+    const item: MovimentoItem = {
+      kind: 'transaction', id: t.id, date: t.date, purchaseDate: t.purchaseDate,
+      description: t.description, displayDescription: t.description,
+      amount: t.amount, status: t.status as any,
+      categoryId: t.categoryId, accountId: t.accountId, creditCardId: t.creditCardId,
+      position: t.position, pluggyLinked: false, raw: t,
+    };
+    this.openEdit(item);
+  }
+
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly billUpdatingId = signal<string | null>(null);

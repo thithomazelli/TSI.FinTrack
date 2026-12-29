@@ -56,31 +56,53 @@
     <!-- Orphan modal -->
     @if (showOrphanModal()) {
       <div class="modal-backdrop" (click)="closeOrphanModal()">
-        <div class="modal-panel" (click)="$event.stopPropagation()">
+        <div class="modal-panel orphan-modal-panel" (click)="$event.stopPropagation()">
           <div class="modal-header">
             <h3>Lançamentos sem conta vinculada</h3>
-            <button (click)="closeOrphanModal()">✕</button>
+            <button class="modal-close-btn" (click)="closeOrphanModal()">✕</button>
           </div>
-          <div class="modal-body">
+          <div class="orphan-modal-body">
             @if (orphanEntries().length > 0) {
-              <p class="modal-section-title">Receitas</p>
-              @for (e of orphanEntries(); track e.id) {
-                <div class="orphan-row">
-                  <span class="orphan-desc">{{ e.description }}</span>
-                  <span class="orphan-date">{{ e.date }}</span>
-                  <span class="orphan-amount orphan-amount--entry">+R$ {{ e.amount | number:'1.2-2' }}</span>
-                </div>
-              }
+              <p class="orphan-section-title">Receitas</p>
+              <table class="orphan-table">
+                <thead>
+                  <tr>
+                    <th>Descrição</th>
+                    <th class="col-date">Data</th>
+                    <th class="col-amount">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (e of orphanEntries(); track e.id) {
+                    <tr class="orphan-tr" (dblclick)="openOrphanEntry(e)" title="Duplo clique para editar">
+                      <td class="col-desc">{{ e.description }}</td>
+                      <td class="col-date">{{ e.date | date:'dd/MM/yy' }}</td>
+                      <td class="col-amount amount--entry">+R$ {{ e.amount | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
             }
             @if (orphanTransactions().length > 0) {
-              <p class="modal-section-title">Despesas</p>
-              @for (t of orphanTransactions(); track t.id) {
-                <div class="orphan-row">
-                  <span class="orphan-desc">{{ t.description }}</span>
-                  <span class="orphan-date">{{ t.date }}</span>
-                  <span class="orphan-amount orphan-amount--tx">-R$ {{ t.amount | number:'1.2-2' }}</span>
-                </div>
-              }
+              <p class="orphan-section-title">Despesas</p>
+              <table class="orphan-table">
+                <thead>
+                  <tr>
+                    <th>Descrição</th>
+                    <th class="col-date">Data</th>
+                    <th class="col-amount">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of orphanTransactions(); track t.id) {
+                    <tr class="orphan-tr" (dblclick)="openOrphanTransaction(t)" title="Duplo clique para editar">
+                      <td class="col-desc">{{ t.description }}</td>
+                      <td class="col-date">{{ t.date | date:'dd/MM/yy' }}</td>
+                      <td class="col-amount amount--tx">-R$ {{ t.amount | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
             }
           </div>
         </div>
