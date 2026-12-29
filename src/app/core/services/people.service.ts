@@ -51,6 +51,25 @@ export class PeopleService {
       });
   }
 
+  async getPeopleWithGoals(): Promise<People[]> {
+    // Fetch person-type goal person IDs, then return matching people
+    const { data: goalRows } = await this.supabase.client
+      .from('goals')
+      .select('person_id')
+      .eq('owner_id', this.ownerId)
+      .eq('type', 'person')
+      .not('person_id', 'is', null);
+    const ids = [...new Set((goalRows ?? []).map((r: any) => r.person_id).filter(Boolean))];
+    if (!ids.length) return [];
+    const { data, error } = await this.supabase.client
+      .from('people')
+      .select('*')
+      .in('id', ids)
+      .order('name');
+    if (error) throw error;
+    return (data ?? []) as People[];
+  }
+
   async upsertByName(name: string): Promise<People> {
     return this.supabase.client
       .from(TABLE)

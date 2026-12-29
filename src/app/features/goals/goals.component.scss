@@ -221,18 +221,11 @@
 // ── Form ──────────────────────────────────────────────────────────────────────
 .goal-modal { max-width: 520px; }
 
-.form-row {
+.field-section-row {
   display: flex;
   align-items: center;
   gap: 1rem;
   margin-bottom: 1.25rem;
-}
-
-.form-label {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
-  white-space: nowrap;
 }
 
 .toggle-group {
@@ -258,7 +251,13 @@
   }
 }
 
-.period-row { flex-wrap: wrap; gap: 0.75rem; }
+.period-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
 
 .period-block {
   display: flex;
@@ -269,14 +268,13 @@
 .period-inputs {
   display: flex;
   gap: 0.5rem;
-}
 
-.period-select { width: 80px; }
-.period-year   { width: 70px; }
+  .field { margin-bottom: 0; }
+}
 
 .period-sep {
   align-self: flex-end;
-  padding-bottom: 0.5rem;
+  padding-bottom: 0.75rem;
   color: var(--color-text-muted);
 }
 

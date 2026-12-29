@@ -25,6 +25,7 @@ export interface CreateEntryPayload {
   /** When true, `amount` is already the per-installment value — do not divide. */
   installmentAmountIsFixed?: boolean;
   position?: number | null;
+  personId?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -92,6 +93,7 @@ export class EntryService {
         account_id: payload.accountId,
         labels: payload.labels,
         status: payload.status ?? 'REALIZED',
+        person_id: payload.personId ?? null,
         position: payload.position ?? null,
       })
       .select()

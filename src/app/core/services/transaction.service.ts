@@ -34,6 +34,7 @@ export interface CreateTransactionPayload {
   exchangeRate: number | null;
   labels: string[];
   position?: number | null;
+  personId?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -413,6 +414,7 @@ export class TransactionService {
       original_amount: payload.originalAmount,
       exchange_rate: payload.exchangeRate,
       labels: payload.labels,
+      person_id: payload.personId ?? null,
       position: payload.position ?? null,
     };
   }

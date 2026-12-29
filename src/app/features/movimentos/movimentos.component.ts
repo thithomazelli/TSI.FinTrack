@@ -21,6 +21,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { EntryService, CreateEntryPayload } from '../../core/services/entry.service';
 import { TransactionService, CreateTransactionPayload } from '../../core/services/transaction.service';
 import { CategoryService } from '../../core/services/category.service';
+import { PeopleService } from '../../core/services/people.service';
 import { AccountService } from '../../core/services/account.service';
 import { CreditCardService } from '../../core/services/credit-card.service';
 import { DomainListService } from '../../core/services/domain-list.service';
@@ -86,6 +87,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   private readonly entryService = inject(EntryService);
   private readonly transactionService = inject(TransactionService);
   private readonly categoryService = inject(CategoryService);
+  private readonly peopleService = inject(PeopleService);
   private readonly accountService = inject(AccountService);
   private readonly cardService = inject(CreditCardService);
   private readonly domainListService = inject(DomainListService);
@@ -112,6 +114,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   readonly allTransactions = signal<Transaction[]>([]);
   readonly allSavingsMovements = signal<SavingsMovement[]>([]);
   readonly categories = signal<Category[]>([]);
+  readonly peopleWithGoals = signal<{ id: string; name: string }[]>([]);
   readonly accounts = signal<Account[]>([]);
   readonly cards = signal<CreditCard[]>([]);
   readonly bills = signal<CreditCardBill[]>([]);
@@ -209,6 +212,8 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   formTxTransferToAccountId = '';
   formTxApplyToGroup = false;
   formEntryApplyToGroup = false;
+  formEntryPersonId = '';
+  formTxPersonId = '';
   formTxOriginalCurrency = 'USD';
   formTxOriginalAmount = 0;
   formTxExchangeRate = 0;
@@ -865,6 +870,9 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
     this.categoryService.getAll().then(d => this.categories.set(d));
     this.accountService.getAll().then(d => this.accounts.set(d));
     this.cardService.getAll().then(d => this.cards.set(d));
+    this.peopleService.getPeopleWithGoals().then(list =>
+      this.peopleWithGoals.set(list.map(p => ({ id: p.id, name: p.name })))
+    );
     this.domainListService.getByCode('entry_type').then(d => this.entryTypes.set(d));
     if (qYear || qMonth) {
       this.applyMonth(this.year(), this.month());
@@ -1179,6 +1187,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
     this.formEntryIsInstallment = false;
     this.formEntryInstallments = 2;
     this.formEntryAmountType = 'installment';
+    this.formEntryPersonId = '';
     this.modalMode.set('entry');
   }
 
@@ -1200,6 +1209,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
     this.formTxIsTransfer = false;
     this.formTxTransferToAccountId = '';
     this.formTxApplyToGroup = false;
+    this.formTxPersonId = '';
     this.formTxOriginalCurrency = 'USD';
     this.formTxOriginalAmount = 0;
     this.formTxExchangeRate = 0;
@@ -1270,6 +1280,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       this.formEntryAccountId = e.accountId ?? '';
       this.formEntryLabels = [...e.labels];
       this.formEntryApplyToGroup = false;
+      this.formEntryPersonId = (e as any).personId ?? '';
       this.modalMode.set('entry');
 
       if (e.totalInstallments && e.totalInstallments > 1) {
@@ -1293,6 +1304,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       this.formTxInstallments = t.totalInstallments ?? 1;
       this.formTxAmountType = 'installment';
       this.formTxApplyToGroup = false;
+      this.formTxPersonId = (t as any).personId ?? '';
       this.formTxIsInternational = !!t.originalCurrency;
       this.formTxOriginalCurrency = t.originalCurrency ?? 'USD';
       this.formTxOriginalAmount = t.originalAmount ?? 0;
@@ -1370,6 +1382,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       accountId: this.formEntryAccountId || null,
       labels: this.formEntryLabels,
       status: this.formEntryStatus,
+      personId: this.formEntryPersonId || null,
       totalInstallments: this.formEntryIsInstallment ? this.formEntryInstallments : null,
       installmentAmountIsFixed: this.formEntryIsInstallment && this.formEntryAmountType === 'installment',
       position: insertPosition ?? null,
@@ -1445,6 +1458,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
       originalAmount: this.formTxIsInternational ? this.formTxOriginalAmount : null,
       exchangeRate: this.formTxIsInternational ? this.formTxExchangeRate : null,
       labels: this.formTxLabels,
+      personId: this.formTxPersonId || null,
       position: insertPosition ?? null,
     };
 

@@ -157,8 +157,8 @@
     </div>
 
     <!-- Type -->
-    <div class="form-row">
-      <label class="form-label">Tipo</label>
+    <div class="field-section-row">
+      <span class="field-section-label">Tipo</span>
       <div class="toggle-group">
         <button class="toggle-btn" [class.active]="formType() === 'category'" (click)="formType.set('category')">Categoria</button>
         <button class="toggle-btn" [class.active]="formType() === 'person'"   (click)="formType.set('person')">Pessoa</button>
@@ -189,28 +189,40 @@
     }
 
     <!-- Period -->
-    <div class="form-row period-row">
+    <div class="period-row">
       <div class="period-block">
-        <label class="form-label">Início</label>
+        <span class="field-section-label">Início</span>
         <div class="period-inputs">
-          <select class="field-input period-select" [value]="formStartMonth()" (change)="formStartMonth.set(+$any($event.target).value)">
-            @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
-              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
-            }
-          </select>
-          <input class="field-input period-year" type="number" [value]="formStartYear()" (input)="formStartYear.set(+$any($event.target).value)" />
+          <div class="field has-value">
+            <select class="field-input" [value]="formStartMonth()" (change)="formStartMonth.set(+$any($event.target).value)">
+              @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
+                <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+              }
+            </select>
+            <label class="field-label">Mês</label>
+          </div>
+          <div class="field has-value">
+            <input class="field-input" type="number" [value]="formStartYear()" (input)="formStartYear.set(+$any($event.target).value)" />
+            <label class="field-label">Ano</label>
+          </div>
         </div>
       </div>
       <span class="period-sep">→</span>
       <div class="period-block">
-        <label class="form-label">Término</label>
+        <span class="field-section-label">Término</span>
         <div class="period-inputs">
-          <select class="field-input period-select" [value]="formEndMonth()" (change)="formEndMonth.set(+$any($event.target).value)">
-            @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
-              <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
-            }
-          </select>
-          <input class="field-input period-year" type="number" [value]="formEndYear()" (input)="formEndYear.set(+$any($event.target).value)" />
+          <div class="field has-value">
+            <select class="field-input" [value]="formEndMonth()" (change)="formEndMonth.set(+$any($event.target).value)">
+              @for (m of [1,2,3,4,5,6,7,8,9,10,11,12]; track m) {
+                <option [value]="m">{{ ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m-1] }}</option>
+              }
+            </select>
+            <label class="field-label">Mês</label>
+          </div>
+          <div class="field has-value">
+            <input class="field-input" type="number" [value]="formEndYear()" (input)="formEndYear.set(+$any($event.target).value)" />
+            <label class="field-label">Ano</label>
+          </div>
         </div>
       </div>
     </div>
