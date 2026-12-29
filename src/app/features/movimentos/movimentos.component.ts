@@ -976,19 +976,19 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
         this.balanceService.getBalanceUpTo(endOfMonth),
         this.savingsService.getBalanceUpTo(today),
         this.savingsService.getBalanceUpTo(endOfMonth),
-        this.supabase.client
-          .from('pluggy_transactions')
-          .select('matched_tx_id, matched_entry_id')
-          .eq('owner_id', uid)
-          .eq('status', 'CONFIRMED'),
+        // placeholder to keep Promise.all indices stable (pluggyLinkedRes no longer used)
+        Promise.resolve({ data: [], error: null }),
       ]);
 
       if (entriesRes.error) throw entriesRes.error;
       if (txsRes.error) throw txsRes.error;
 
-      const linkedRows = pluggyLinkedRes.data ?? [];
-      this.pluggyLinkedTxIds.set(new Set(linkedRows.map((r: any) => r.matched_tx_id).filter(Boolean)));
-      this.pluggyLinkedEntryIds.set(new Set(linkedRows.map((r: any) => r.matched_entry_id).filter(Boolean)));
+      // pluggy_transaction_id column on transactions/entries is the source of truth
+      // (populated at creation time — no cross-table lookup needed)
+      const txData: any[] = txsRes.data ?? [];
+      const entryData: any[] = entriesRes.data ?? [];
+      this.pluggyLinkedTxIds.set(new Set(txData.filter((r: any) => r.pluggy_transaction_id).map((r: any) => r.id)));
+      this.pluggyLinkedEntryIds.set(new Set(entryData.filter((r: any) => r.pluggy_transaction_id).map((r: any) => r.id)));
 
       const totalsRow = Array.isArray(totalsRes.data) ? totalsRes.data[0] : totalsRes.data;
       this.periodTotals.set({

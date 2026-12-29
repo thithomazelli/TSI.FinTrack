@@ -897,13 +897,14 @@ export class OpenFinanceComponent implements OnInit {
 
   private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, _categoryId: string | null = null) {
     const { error } = await this.db.from('entries').insert({
-      owner_id:    ownerId,
-      description: tx.description,
-      amount:      tx.amount,
-      date:        tx.date,
-      account_id:  tx.account_id,
-      type_id:     typeId,
-      labels:      [],
+      owner_id:              ownerId,
+      description:           tx.description,
+      amount:                tx.amount,
+      date:                  tx.date,
+      account_id:            tx.account_id,
+      type_id:               typeId,
+      labels:                [],
+      pluggy_transaction_id: tx.id,
     });
     if (error) throw new Error(error.message);
   }
@@ -954,16 +955,17 @@ export class OpenFinanceComponent implements OnInit {
       : tx.description;
 
     const payload: any = {
-      owner_id:            ownerId,
+      owner_id:               ownerId,
       description,
-      amount:              tx.amount,
-      date:                txDate,
-      purchase_date:       purchaseDate,
-      credit_card_id:      tx.credit_card_id,
-      credit_card_bill_id: billId,
-      category_id:         categoryId,
-      status:              'PROJECTED',
-      labels:              [],
+      amount:                 tx.amount,
+      date:                   txDate,
+      purchase_date:          purchaseDate,
+      credit_card_id:         tx.credit_card_id,
+      credit_card_bill_id:    billId,
+      category_id:            categoryId,
+      status:                 'PROJECTED',
+      labels:                 [],
+      pluggy_transaction_id:  tx.id,
     };
     if (isInstallment) {
       payload.installment_number   = installmentNumber;
