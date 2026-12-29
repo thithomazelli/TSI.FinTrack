@@ -807,6 +807,7 @@ export class OpenFinanceComponent implements OnInit {
           const { data } = await this.db.from('transactions')
             .select('id, description, amount, date, account_id')
             .eq('account_id', tx.account_id)
+            .is('credit_card_id', null)
             .gte('date', fmt(from)).lte('date', fmt(to))
             .order('date', { ascending: false })
             .limit(100);
