@@ -117,6 +117,28 @@
   color: var(--color-text-muted);
 }
 
+.goal-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.goal-month-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+
+  &.exceeded .goal-stats-spent { color: #ef4444; font-weight: 600; }
+}
+
+.goal-stats-spent { font-weight: 600; color: var(--color-text); }
+.goal-stats-sep   { color: var(--color-text-2); }
+.goal-stats-limit { color: var(--color-text-2); }
+.goal-stats-pct   { font-size: 0.72rem; font-weight: 600; padding: 0.1rem 0.3rem; }
+
 .goal-header-actions {
   display: flex;
   align-items: center;
@@ -221,11 +243,20 @@
 // ── Form ──────────────────────────────────────────────────────────────────────
 .goal-modal { max-width: 520px; }
 
-.field-section-row {
+// Type toggle row
+.goal-type-row {
   display: flex;
   align-items: center;
   gap: 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.goal-type-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-2);
+  white-space: nowrap;
+  min-width: 2.5rem;
 }
 
 .toggle-group {
@@ -233,55 +264,103 @@
   border: 1px solid var(--color-border);
   border-radius: 6px;
   overflow: hidden;
+  flex: 1;
 }
 
 .toggle-btn {
   flex: 1;
-  padding: 0.4rem 1rem;
+  padding: 0.4rem 0.75rem;
   font-size: 0.85rem;
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--color-text-muted);
+  color: var(--color-text-2);
   transition: background 0.15s, color 0.15s;
 
   &.active {
-    background: var(--color-primary);
+    background: var(--color-accent);
     color: #fff;
   }
 }
 
+// Period inputs (simple, no floating-label — compact date pickers)
 .period-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-end;
-  gap: 0.75rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
   margin-bottom: 1.25rem;
 }
 
 .period-block {
   display: flex;
   flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 140px;
+}
+
+.period-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.period-selects {
+  display: flex;
   gap: 0.4rem;
 }
 
-.period-inputs {
-  display: flex;
-  gap: 0.5rem;
+.period-select {
+  flex: 1;
+  height: 2.6rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.875rem;
+  font-family: inherit;
+  outline: none;
+  appearance: none;
+  cursor: pointer;
 
-  .field { margin-bottom: 0; }
+  &:focus { border-color: var(--color-accent); }
 }
 
-.period-sep {
+.period-year-input {
+  width: 72px;
+  flex-shrink: 0;
+  height: 2.6rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.875rem;
+  font-family: inherit;
+  outline: none;
+  text-align: center;
+
+  &:focus { border-color: var(--color-accent); }
+}
+
+.period-arrow {
   align-self: flex-end;
-  padding-bottom: 0.75rem;
-  color: var(--color-text-muted);
+  padding-bottom: 0.6rem;
+  color: var(--color-text-2);
+  font-size: 1rem;
+  flex-shrink: 0;
 }
 
 .form-hint {
   font-size: 0.78rem;
-  color: var(--color-text-muted);
+  color: var(--color-text-2);
   margin: -0.5rem 0 1rem;
+  line-height: 1.4;
 }
 
 // ── Empty / loading ───────────────────────────────────────────────────────────

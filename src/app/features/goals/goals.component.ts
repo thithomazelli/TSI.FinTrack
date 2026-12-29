@@ -277,8 +277,9 @@ export class GoalsComponent implements OnInit {
       if (id) {
         await this.goalService.update(id, {
           name: this.formName().trim(),
-          ...(this.formCategoryId() && { categoryId: this.formCategoryId() }),
-          ...(this.formPersonId()   && { personId: this.formPersonId() }),
+          type: this.formType(),
+          categoryId: this.formType() === 'category' ? this.formCategoryId() : null,
+          personId:   this.formType() === 'person'   ? this.formPersonId()   : null,
         });
         goalId = id;
       } else {
@@ -301,6 +302,11 @@ export class GoalsComponent implements OnInit {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  currentCell(card: GoalCard) {
+    const now = new Date();
+    return card.cells.find(c => c.year === now.getFullYear() && c.month === now.getMonth() + 1) ?? null;
   }
 
   // ── delete ────────────────────────────────────────────────────────────────

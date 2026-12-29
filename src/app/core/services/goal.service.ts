@@ -50,11 +50,12 @@ export class GoalService {
     return this.mapGoal(data);
   }
 
-  async update(id: string, payload: Partial<{ name: string; categoryId: string; personId: string }>): Promise<void> {
+  async update(id: string, payload: Partial<{ name: string; type: string; categoryId: string | null; personId: string | null }>): Promise<void> {
     const { error } = await this.supabase.client
       .from('goals')
       .update({
         ...(payload.name !== undefined && { name: payload.name }),
+        ...(payload.type !== undefined && { type: payload.type }),
         ...(payload.categoryId !== undefined && { category_id: payload.categoryId }),
         ...(payload.personId !== undefined && { person_id: payload.personId }),
       })
