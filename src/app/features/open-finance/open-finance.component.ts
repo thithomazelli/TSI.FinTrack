@@ -897,10 +897,23 @@ export class OpenFinanceComponent implements OnInit {
     }).eq('id', pluggyTx.id);
 
     if (match.kind === 'tx') {
+      // Only mark REALIZED if the bill is already PAID; otherwise keep PROJECTED
+      const { data: txRow } = await this.db.from('transactions')
+        .select('credit_card_bill_id')
+        .eq('id', match.id)
+        .single();
+      let txStatus: 'REALIZED' | 'PROJECTED' = 'REALIZED';
+      if (txRow?.credit_card_bill_id) {
+        const { data: bill } = await this.db.from('credit_card_bills')
+          .select('status')
+          .eq('id', txRow.credit_card_bill_id)
+          .single();
+        if (bill?.status !== 'PAID') txStatus = 'PROJECTED';
+      }
       await this.db.from('transactions').update({
         amount: pluggyTx.amount,
         date:   pluggyTx.date,
-        status: 'REALIZED',
+        status: txStatus,
       }).eq('id', match.id);
     } else {
       await this.db.from('entries').update({
