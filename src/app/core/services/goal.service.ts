@@ -33,7 +33,7 @@ export class GoalService {
     return (data ?? []).map(this.mapGoal);
   }
 
-  async create(payload: { name: string; type: 'category' | 'person'; categoryId?: string; personId?: string }): Promise<Goal> {
+  async create(payload: { name: string; type: 'category' | 'person'; mode: 'monthly' | 'period'; categoryId?: string; personId?: string }): Promise<Goal> {
     this.logger.info('Creating goal', payload.name);
     const { data, error } = await this.supabase.client
       .from('goals')
@@ -41,6 +41,7 @@ export class GoalService {
         owner_id: this.ownerId,
         name: payload.name,
         type: payload.type,
+        mode: payload.mode,
         category_id: payload.categoryId ?? null,
         person_id: payload.personId ?? null,
       })
@@ -50,12 +51,13 @@ export class GoalService {
     return this.mapGoal(data);
   }
 
-  async update(id: string, payload: Partial<{ name: string; type: string; categoryId: string | null; personId: string | null }>): Promise<void> {
+  async update(id: string, payload: Partial<{ name: string; type: string; mode: string; categoryId: string | null; personId: string | null }>): Promise<void> {
     const { error } = await this.supabase.client
       .from('goals')
       .update({
         ...(payload.name !== undefined && { name: payload.name }),
         ...(payload.type !== undefined && { type: payload.type }),
+        ...(payload.mode !== undefined && { mode: payload.mode }),
         ...(payload.categoryId !== undefined && { category_id: payload.categoryId }),
         ...(payload.personId !== undefined && { person_id: payload.personId }),
       })
@@ -109,6 +111,7 @@ export class GoalService {
       ownerId: raw.owner_id,
       name: raw.name,
       type: raw.type,
+      mode: raw.mode ?? 'monthly',
       categoryId: raw.category_id ?? null,
       personId: raw.person_id ?? null,
       createdAt: raw.created_at,

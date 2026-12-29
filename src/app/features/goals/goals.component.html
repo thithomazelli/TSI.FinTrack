@@ -13,28 +13,34 @@
     </div>
   } @else {
 
-    <!-- Current month summary row -->
-    <div class="summary-row">
-      @for (item of currentMonthCards(); track item.goal.id) {
-        @if (item.current) {
-          <div class="summary-card" [class.exceeded]="item.current.exceeded">
+    <!-- Month navigator + summary (monthly-mode goals only) -->
+    <div class="month-nav-row">
+      <button class="nav-arrow" (click)="prevMonth()">‹</button>
+      <span class="nav-label">{{ navLabel() }}</span>
+      <button class="nav-arrow" (click)="nextMonth()">›</button>
+    </div>
+
+    @if (navMonthCards().length > 0) {
+      <div class="summary-row">
+        @for (item of navMonthCards(); track item.goal.id) {
+          <div class="summary-card" [class.exceeded]="item.cell!.exceeded">
             <div class="summary-label">
-              <span class="summary-dot" [style.background]="progressColor(item.current.progress, item.current.exceeded)"></span>
+              <span class="summary-dot" [style.background]="progressColor(item.cell!.progress, item.cell!.exceeded)"></span>
               {{ item.goal.name }}
             </div>
             <div class="summary-bar-wrap">
               <div class="summary-bar-fill"
-                   [style.width.%]="item.current.progress"
-                   [style.background]="progressColor(item.current.progress, item.current.exceeded)"></div>
+                   [style.width.%]="item.cell!.progress"
+                   [style.background]="progressColor(item.cell!.progress, item.cell!.exceeded)"></div>
             </div>
             <div class="summary-nums">
-              <span>R$ {{ item.current.spent | number:'1.0-0' }}</span>
-              <span class="summary-limit">/ R$ {{ item.current.amount | number:'1.0-0' }}</span>
+              <span>R$ {{ item.cell!.spent | number:'1.0-0' }}</span>
+              <span class="summary-limit">/ R$ {{ item.cell!.amount | number:'1.0-0' }}</span>
             </div>
           </div>
         }
-      }
-    </div>
+      </div>
+    }
 
     <!-- Goal cards -->
     <div class="goals-list">
@@ -52,15 +58,30 @@
               </span>
             </div>
             <div class="goal-card-right">
-              @if (currentCell(card); as cell) {
-                <div class="goal-month-stats" [class.exceeded]="cell.exceeded">
-                  <span class="goal-stats-spent">R$ {{ cell.spent | number:'1.0-0' }}</span>
+              <!-- Period mode: show totals -->
+              @if (card.goal.mode === 'period') {
+                <div class="goal-month-stats" [class.exceeded]="card.totalExceeded">
+                  <span class="goal-stats-spent">R$ {{ card.totalSpent | number:'1.0-0' }}</span>
                   <span class="goal-stats-sep">/</span>
-                  <span class="goal-stats-limit">R$ {{ cell.amount | number:'1.0-0' }}</span>
-                  <span class="goal-stats-pct" [style.color]="progressColor(cell.progress, cell.exceeded)">
-                    {{ cell.progress | number:'1.0-0' }}%
+                  <span class="goal-stats-limit">R$ {{ card.totalAmount | number:'1.0-0' }}</span>
+                  <span class="goal-stats-pct" [style.color]="progressColor(card.totalProgress, card.totalExceeded)">
+                    {{ card.totalProgress | number:'1.0-0' }}%
                   </span>
                 </div>
+              }
+              <!-- Monthly mode: show selected nav month -->
+              @if (card.goal.mode === 'monthly') {
+                @if (cellForNav(card); as cell) {
+                  <div class="goal-month-stats" [class.exceeded]="cell.exceeded">
+                    <span class="goal-stats-month">{{ navLabel() }}</span>
+                    <span class="goal-stats-spent">R$ {{ cell.spent | number:'1.0-0' }}</span>
+                    <span class="goal-stats-sep">/</span>
+                    <span class="goal-stats-limit">R$ {{ cell.amount | number:'1.0-0' }}</span>
+                    <span class="goal-stats-pct" [style.color]="progressColor(cell.progress, cell.exceeded)">
+                      {{ cell.progress | number:'1.0-0' }}%
+                    </span>
+                  </div>
+                }
               }
               <div class="goal-header-actions" (click)="$event.stopPropagation()">
                 <button class="btn btn-ghost btn-sm" (click)="openEdit(card)">Editar</button>
@@ -70,23 +91,45 @@
             </div>
           </div>
 
-          <!-- Month grid (heat map) -->
-          <div class="month-grid">
-            @for (cell of card.cells; track cell.label) {
-              <div class="month-cell" [class.exceeded]="cell.exceeded" [title]="cell.label + ' — R$ ' + cell.spent + ' / R$ ' + cell.amount">
-                <div class="month-cell-label">{{ cell.label }}</div>
-                <div class="month-cell-bar">
-                  <div class="month-cell-fill"
-                       [style.height.%]="cell.progress"
-                       [style.background]="progressColor(cell.progress, cell.exceeded)"></div>
+          <!-- Monthly mode: bar per month -->
+          @if (card.goal.mode === 'monthly') {
+            <div class="month-grid">
+              @for (cell of card.cells; track cell.label) {
+                <div class="month-cell"
+                     [class.exceeded]="cell.exceeded"
+                     [class.nav-active]="cell.year === navYear() && cell.month === navMonth()"
+                     [title]="cell.label + ' — R$ ' + cell.spent + ' / R$ ' + cell.amount">
+                  <div class="month-cell-label">{{ cell.label }}</div>
+                  <div class="month-cell-bar">
+                    <div class="month-cell-fill"
+                         [style.height.%]="cell.progress"
+                         [style.background]="progressColor(cell.progress, cell.exceeded)"></div>
+                  </div>
+                  <div class="month-cell-pct">{{ cell.progress | number:'1.0-0' }}%</div>
                 </div>
-                <div class="month-cell-pct">{{ cell.progress | number:'1.0-0' }}%</div>
-              </div>
-            }
-          </div>
+              }
+            </div>
+          }
 
-          <!-- Expanded chart -->
-          @if (expandedGoalId() === card.goal.id) {
+          <!-- Period mode: single progress bar -->
+          @if (card.goal.mode === 'period') {
+            <div class="period-bar-row">
+              <div class="period-bar-wrap">
+                <div class="period-bar-fill"
+                     [style.width.%]="card.totalProgress"
+                     [style.background]="progressColor(card.totalProgress, card.totalExceeded)"></div>
+              </div>
+              <span class="period-bar-nums">
+                R$ {{ card.totalSpent | number:'1.0-0' }} / R$ {{ card.totalAmount | number:'1.0-0' }}
+                <span class="period-bar-pct" [style.color]="progressColor(card.totalProgress, card.totalExceeded)">
+                  {{ card.totalProgress | number:'1.0-0' }}%
+                </span>
+              </span>
+            </div>
+          }
+
+          <!-- Expanded chart + table (monthly mode only) -->
+          @if (expandedGoalId() === card.goal.id && card.goal.mode === 'monthly') {
             <div class="goal-chart-wrap">
               <canvas baseChart
                       [data]="card.chartConfig.data"
@@ -95,7 +138,6 @@
               </canvas>
             </div>
 
-            <!-- Month detail table -->
             <table class="month-table">
               <thead>
                 <tr>
@@ -115,6 +157,34 @@
                     <td class="text-right" [class.negative]="cell.exceeded">
                       R$ {{ (cell.amount - cell.spent) | number:'1.2-2' }}
                     </td>
+                    <td class="text-right">
+                      <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
+                        {{ cell.progress | number:'1.0-0' }}%
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          <!-- Expanded table for period mode -->
+          @if (expandedGoalId() === card.goal.id && card.goal.mode === 'period') {
+            <table class="month-table">
+              <thead>
+                <tr>
+                  <th>Mês</th>
+                  <th class="text-right">Limite</th>
+                  <th class="text-right">Gasto</th>
+                  <th class="text-right">%</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (cell of card.cells; track cell.label) {
+                  <tr [class.exceeded-row]="cell.exceeded">
+                    <td>{{ cell.label }}</td>
+                    <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
                     <td class="text-right">
                       <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
                         {{ cell.progress | number:'1.0-0' }}%
@@ -174,6 +244,15 @@
       <div class="toggle-group">
         <button class="toggle-btn" [class.active]="formType() === 'category'" (click)="formType.set('category')">Categoria</button>
         <button class="toggle-btn" [class.active]="formType() === 'person'"   (click)="formType.set('person')">Pessoa</button>
+      </div>
+    </div>
+
+    <!-- Mode toggle -->
+    <div class="goal-type-row">
+      <span class="goal-type-label">Modo</span>
+      <div class="toggle-group">
+        <button class="toggle-btn" [class.active]="formMode() === 'monthly'" (click)="formMode.set('monthly')">Mês a mês</button>
+        <button class="toggle-btn" [class.active]="formMode() === 'period'"  (click)="formMode.set('period')">Período único</button>
       </div>
     </div>
 

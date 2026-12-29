@@ -5,6 +5,37 @@
   margin-bottom: 1.5rem;
 }
 
+// ── Month navigator ───────────────────────────────────────────────────────────
+.month-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.nav-arrow {
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  width: 2rem;
+  height: 2rem;
+  font-size: 1.1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+  &:hover { background: var(--color-surface-2); }
+}
+
+.nav-label {
+  font-weight: 600;
+  font-size: 0.95rem;
+  min-width: 5rem;
+  text-align: center;
+}
+
 // ── Current month summary ────────────────────────────────────────────────────
 .summary-row {
   display: flex;
@@ -362,6 +393,54 @@
   color: var(--color-text-2);
   margin: -0.5rem 0 1rem;
   line-height: 1.4;
+}
+
+// ── Period-mode single bar ────────────────────────────────────────────────────
+.period-bar-row {
+  padding: 0.75rem 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.period-bar-wrap {
+  height: 10px;
+  background: var(--color-border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.period-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 0.3s;
+}
+
+.period-bar-nums {
+  font-size: 0.82rem;
+  color: var(--color-text-2);
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.period-bar-pct {
+  font-weight: 600;
+  margin-left: 0.25rem;
+}
+
+// nav-active highlight on month cells
+.month-cell.nav-active {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+// goal-stats month label
+.goal-stats-month {
+  font-size: 0.72rem;
+  color: var(--color-text-2);
+  margin-right: 0.25rem;
 }
 
 // ── Empty / loading ───────────────────────────────────────────────────────────

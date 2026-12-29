@@ -3,6 +3,7 @@ export interface Goal {
   ownerId: string;
   name: string;
   type: 'category' | 'person';
+  mode: 'monthly' | 'period';
   categoryId: string | null;
   personId: string | null;
   createdAt: string;

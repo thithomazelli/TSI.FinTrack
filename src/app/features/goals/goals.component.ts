@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, OnInit, inject,
-  signal, computed, ElementRef, viewChild,
+  signal, computed,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -28,11 +28,11 @@ const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set'
 interface MonthCell {
   year: number;
   month: number;
-  amount: number;        // limit for this month
+  amount: number;
   spent: number;
-  progress: number;      // 0–100
+  progress: number;
   exceeded: boolean;
-  label: string;         // "Jan/27"
+  label: string;
   monthId: string | null;
 }
 
@@ -40,7 +40,12 @@ interface GoalCard {
   goal: Goal;
   categoryName: string;
   personName: string;
-  cells: MonthCell[];    // sorted by year/month
+  cells: MonthCell[];
+  // period mode aggregates
+  totalAmount: number;
+  totalSpent: number;
+  totalProgress: number;
+  totalExceeded: boolean;
   chartConfig: ChartConfiguration<'bar'>;
 }
 
@@ -52,33 +57,47 @@ interface GoalCard {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class GoalsComponent implements OnInit {
-  private readonly goalService    = inject(GoalService);
-  private readonly categoryService = inject(CategoryService);
-  private readonly peopleService   = inject(PeopleService);
+  private readonly goalService      = inject(GoalService);
+  private readonly categoryService  = inject(CategoryService);
+  private readonly peopleService    = inject(PeopleService);
   private readonly transactionService = inject(TransactionService);
-  private readonly entryService    = inject(EntryService);
-  private readonly logger          = inject(LoggingService);
-  private readonly toast           = inject(ToastService);
+  private readonly entryService     = inject(EntryService);
+  private readonly logger           = inject(LoggingService);
+  private readonly toast            = inject(ToastService);
 
   // ── data ─────────────────────────────────────────────────────────────────
   readonly goals      = signal<Goal[]>([]);
   readonly categories = signal<Category[]>([]);
   readonly people     = signal<People[]>([]);
   readonly spentMap   = signal<Record<string, Record<string, number>>>({});
-  // spentMap[`${year}-${month}`][categoryId | personId] = amount
 
   readonly loading = signal(false);
   readonly saving  = signal(false);
 
   // ── UI state ──────────────────────────────────────────────────────────────
-  readonly showForm      = signal(false);
-  readonly editingId     = signal<string | null>(null);
-  readonly deletingId    = signal<string | null>(null);
+  readonly showForm       = signal(false);
+  readonly editingId      = signal<string | null>(null);
+  readonly deletingId     = signal<string | null>(null);
   readonly expandedGoalId = signal<string | null>(null);
+
+  // ── header month navigator ────────────────────────────────────────────────
+  readonly navYear  = signal(new Date().getFullYear());
+  readonly navMonth = signal(new Date().getMonth() + 1);
+
+  prevMonth(): void {
+    if (this.navMonth() === 1) { this.navYear.update(y => y - 1); this.navMonth.set(12); }
+    else this.navMonth.update(m => m - 1);
+  }
+  nextMonth(): void {
+    if (this.navMonth() === 12) { this.navYear.update(y => y + 1); this.navMonth.set(1); }
+    else this.navMonth.update(m => m + 1);
+  }
+  readonly navLabel = computed(() => `${MONTHS_PT[this.navMonth() - 1]}/${this.navYear()}`);
 
   // ── form fields ──────────────────────────────────────────────────────────
   readonly formName         = signal('');
   readonly formType         = signal<'category' | 'person'>('category');
+  readonly formMode         = signal<'monthly' | 'period'>('monthly');
   readonly formCategoryId   = signal('');
   readonly formPersonId     = signal('');
   readonly formStartYear    = signal(new Date().getFullYear());
@@ -98,11 +117,11 @@ export class GoalsComponent implements OnInit {
       const months = (goal.months ?? []).slice().sort((a, b) =>
         a.year !== b.year ? a.year - b.year : a.month - b.month);
 
+      const ref = goal.type === 'category' ? (goal.categoryId ?? '') : (goal.personId ?? '');
+
       const cells: MonthCell[] = months.map(m => {
         const key = `${m.year}-${m.month}`;
-        const mapForKey = spent[key] ?? {};
-        const ref = goal.type === 'category' ? (goal.categoryId ?? '') : (goal.personId ?? '');
-        const s = mapForKey[ref] ?? 0;
+        const s = (spent[key] ?? {})[ref] ?? 0;
         const progress = m.amount > 0 ? Math.min((s / m.amount) * 100, 100) : 0;
         return {
           year: m.year, month: m.month, amount: m.amount,
@@ -111,6 +130,11 @@ export class GoalsComponent implements OnInit {
           monthId: m.id,
         };
       });
+
+      const totalAmount   = cells.reduce((acc, c) => acc + c.amount, 0);
+      const totalSpent    = cells.reduce((acc, c) => acc + c.spent, 0);
+      const totalProgress = totalAmount > 0 ? Math.min((totalSpent / totalAmount) * 100, 100) : 0;
+      const totalExceeded = totalSpent > totalAmount;
 
       const categoryName = cats.find(c => c.id === goal.categoryId)?.name ?? '';
       const personName   = ppl.find(p => p.id === goal.personId)?.name ?? '';
@@ -144,16 +168,20 @@ export class GoalsComponent implements OnInit {
         },
       };
 
-      return { goal, categoryName, personName, cells, chartConfig };
+      return { goal, categoryName, personName, cells, totalAmount, totalSpent, totalProgress, totalExceeded, chartConfig };
     });
   });
 
-  readonly currentMonthCards = computed(() => {
-    const now = new Date();
-    return this.goalCards().map(card => ({
-      ...card,
-      current: card.cells.find(c => c.year === now.getFullYear() && c.month === now.getMonth() + 1) ?? null,
-    }));
+  // cards filtered for the selected nav month (monthly mode only)
+  readonly navMonthCards = computed(() => {
+    const y = this.navYear(), m = this.navMonth();
+    return this.goalCards()
+      .filter(card => card.goal.mode === 'monthly')
+      .map(card => ({
+        ...card,
+        cell: card.cells.find(c => c.year === y && c.month === m) ?? null,
+      }))
+      .filter(item => item.cell !== null);
   });
 
   // ── lifecycle ────────────────────────────────────────────────────────────
@@ -181,7 +209,6 @@ export class GoalsComponent implements OnInit {
   }
 
   private async loadSpent(goals: Goal[]): Promise<void> {
-    // collect all year/month pairs across all goals
     const pairs = new Set<string>();
     for (const g of goals) {
       for (const m of g.months ?? []) pairs.add(`${m.year}-${m.month}`);
@@ -212,6 +239,7 @@ export class GoalsComponent implements OnInit {
     this.editingId.set(null);
     this.formName.set('');
     this.formType.set('category');
+    this.formMode.set('monthly');
     this.formCategoryId.set('');
     this.formPersonId.set('');
     const now = new Date();
@@ -226,19 +254,21 @@ export class GoalsComponent implements OnInit {
 
   openEdit(card: GoalCard): void {
     const g = card.goal;
-    const firstMonth = (g.months ?? []).slice().sort((a, b) => a.year !== b.year ? a.year - b.year : a.month - b.month)[0];
-    const lastMonth  = (g.months ?? []).slice().sort((a, b) => b.year !== a.year ? b.year - a.year : b.month - a.month)[0];
+    const sorted = (g.months ?? []).slice().sort((a, b) => a.year !== b.year ? a.year - b.year : a.month - b.month);
+    const first = sorted[0];
+    const last  = sorted[sorted.length - 1];
 
     this.editingId.set(g.id);
     this.formName.set(g.name);
     this.formType.set(g.type);
+    this.formMode.set(g.mode);
     this.formCategoryId.set(g.categoryId ?? '');
     this.formPersonId.set(g.personId ?? '');
-    this.formStartYear.set(firstMonth?.year ?? new Date().getFullYear());
-    this.formStartMonth.set(firstMonth?.month ?? 1);
-    this.formEndYear.set(lastMonth?.year ?? new Date().getFullYear());
-    this.formEndMonth.set(lastMonth?.month ?? 12);
-    this.formDefaultLimit.set(firstMonth?.amount ?? null);
+    this.formStartYear.set(first?.year ?? new Date().getFullYear());
+    this.formStartMonth.set(first?.month ?? 1);
+    this.formEndYear.set(last?.year ?? new Date().getFullYear());
+    this.formEndMonth.set(last?.month ?? 12);
+    this.formDefaultLimit.set(first?.amount ?? null);
     this.saveAttempted.set(false);
     this.showForm.set(true);
   }
@@ -278,14 +308,16 @@ export class GoalsComponent implements OnInit {
         await this.goalService.update(id, {
           name: this.formName().trim(),
           type: this.formType(),
+          mode: this.formMode(),
           categoryId: this.formType() === 'category' ? this.formCategoryId() : null,
           personId:   this.formType() === 'person'   ? this.formPersonId()   : null,
         });
         goalId = id;
       } else {
         const created = await this.goalService.create({
-          name: this.formName().trim(),
-          type: this.formType(),
+          name:       this.formName().trim(),
+          type:       this.formType(),
+          mode:       this.formMode(),
           categoryId: this.formCategoryId() || undefined,
           personId:   this.formPersonId()   || undefined,
         });
@@ -304,9 +336,8 @@ export class GoalsComponent implements OnInit {
     }
   }
 
-  currentCell(card: GoalCard) {
-    const now = new Date();
-    return card.cells.find(c => c.year === now.getFullYear() && c.month === now.getMonth() + 1) ?? null;
+  cellForNav(card: GoalCard): MonthCell | null {
+    return card.cells.find(c => c.year === this.navYear() && c.month === this.navMonth()) ?? null;
   }
 
   // ── delete ────────────────────────────────────────────────────────────────
