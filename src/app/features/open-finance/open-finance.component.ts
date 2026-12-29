@@ -917,9 +917,13 @@ export class OpenFinanceComponent implements OnInit {
       const { data: siblings } = await query.order('date', { ascending: true });
       const siblingTxs: PluggyTx[] = (siblings ?? []) as PluggyTx[];
 
-      // 2. For each sibling, find best FinTrack match
-      const rows: BulkLinkRow[] = await Promise.all(
-        siblingTxs.map(async (sib): Promise<BulkLinkRow> => {
+      // 2. For each sibling, find best FinTrack match — process sequentially so each
+      //    sibling excludes FinTrack IDs already claimed by earlier siblings.
+      //    Also exclude the match already chosen for the current (trigger) tx.
+      const claimedFinTrackIds = new Set<string>([currentMatch.id]);
+      const rows: BulkLinkRow[] = [];
+
+      for (const sib of siblingTxs) {
           const sibDate = new Date(sib.date);
           const from = new Date(sibDate); from.setDate(from.getDate() - 7);
           const to   = new Date(sibDate); to.setDate(to.getDate() + 7);
@@ -938,7 +942,7 @@ export class OpenFinanceComponent implements OnInit {
 
           const seen = new Set<string>();
           const candidates = [...(byPurchase ?? []), ...(byDate ?? [])].filter((t: any) => {
-            if (seen.has(t.id)) return false;
+            if (seen.has(t.id) || claimedFinTrackIds.has(t.id)) return false;
             seen.add(t.id);
             return true;
           });
@@ -966,9 +970,9 @@ export class OpenFinanceComponent implements OnInit {
             }
           }
 
-          return { pluggyTx: sib, match: best, checked: best !== null };
-        })
-      );
+          if (best) claimedFinTrackIds.add(best.id);
+          rows.push({ pluggyTx: sib, match: best, checked: best !== null });
+      }
 
       this.bulkLinkRows.set(rows);
     } finally {
