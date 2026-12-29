@@ -270,7 +270,7 @@
           <p class="detail-empty">Nenhuma despesa encontrada.</p>
         } @else {
           <div class="detail-scroll">
-            <table class="detail-table">
+            <table class="month-table detail-month-table">
               <thead>
                 <tr>
                   <th>Data</th>
@@ -289,11 +289,19 @@
               </tbody>
               <tfoot>
                 <tr class="total-row">
-                  <td colspan="2">Total</td>
-                  <td class="text-right">
-                    R$ {{ sumAmounts(detailTxs()) | number:'1.2-2' }}
-                  </td>
+                  <td colspan="2">Total bruto</td>
+                  <td class="text-right">R$ {{ sumAmounts(detailTxs()) | number:'1.2-2' }}</td>
                 </tr>
+                @if (detailCell()!.rateio > 0) {
+                  <tr class="rateio-row">
+                    <td colspan="2">Rateio recebido</td>
+                    <td class="text-right green">- R$ {{ detailCell()!.rateio | number:'1.2-2' }}</td>
+                  </tr>
+                  <tr class="total-row total-net-row">
+                    <td colspan="2"><strong>Total líquido</strong></td>
+                    <td class="text-right"><strong>R$ {{ (sumAmounts(detailTxs()) - detailCell()!.rateio) | number:'1.2-2' }}</strong></td>
+                  </tr>
+                }
               </tfoot>
             </table>
           </div>
@@ -302,15 +310,17 @@
 
       <!-- Rateio tab -->
       @if (detailTab() === 'rateio') {
-        <div class="rateio-info">
-          Entradas vinculadas cujo valor será deduzido do gasto da meta.
+        <div class="rateio-tab-actions">
+          <button class="btn btn-success btn-sm" (click)="openPicker()">
+            + Adicionar entrada
+          </button>
         </div>
 
         @if (detailRateio().length === 0) {
           <p class="detail-empty">Nenhum rateio vinculado.</p>
         } @else {
           <div class="detail-scroll">
-            <table class="detail-table">
+            <table class="month-table detail-month-table">
               <thead>
                 <tr>
                   <th>Data</th>
@@ -334,19 +344,13 @@
               <tfoot>
                 <tr class="total-row">
                   <td colspan="2">Total deduzido</td>
-                  <td class="text-right green">
-                    R$ {{ sumAmounts(detailRateio()) | number:'1.2-2' }}
-                  </td>
+                  <td class="text-right green">R$ {{ sumAmounts(detailRateio()) | number:'1.2-2' }}</td>
                   <td></td>
                 </tr>
               </tfoot>
             </table>
           </div>
         }
-
-        <button class="btn btn-secondary btn-sm rateio-add-btn" (click)="openPicker()">
-          + Adicionar entrada
-        </button>
 
         <!-- picker -->
         @if (pickerOpen()) {
@@ -357,14 +361,20 @@
               <button class="nav-arrow" (click)="nextPickerMonth()">›</button>
               <button class="picker-close" (click)="pickerOpen.set(false)">✕</button>
             </div>
-
+            <div class="picker-search-row">
+              <input class="picker-search-input"
+                     type="text"
+                     placeholder="Buscar entrada..."
+                     [ngModel]="pickerSearch()"
+                     (ngModelChange)="pickerSearch.set($event)" />
+            </div>
             @if (pickerLoading()) {
               <p class="detail-loading">Carregando entradas...</p>
-            } @else if (pickerEntries().length === 0) {
+            } @else if (filteredPickerEntries().length === 0) {
               <p class="detail-empty">Nenhuma entrada disponível.</p>
             } @else {
               <div class="picker-scroll">
-                <table class="detail-table">
+                <table class="month-table detail-month-table">
                   <thead>
                     <tr>
                       <th>Data</th>
@@ -374,7 +384,7 @@
                     </tr>
                   </thead>
                   <tbody>
-                    @for (e of pickerEntries(); track e.id) {
+                    @for (e of filteredPickerEntries(); track e.id) {
                       <tr>
                         <td class="date-col">{{ e.date | slice:0:10 }}</td>
                         <td>{{ e.description }}</td>

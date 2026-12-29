@@ -127,7 +127,13 @@ export class GoalsComponent implements OnInit {
   readonly pickerMonth     = signal(new Date().getMonth() + 1);
   readonly pickerEntries   = signal<PickerEntry[]>([]);
   readonly pickerLoading   = signal(false);
+  readonly pickerSearch    = signal('');
   readonly pickerLabel     = computed(() => `${MONTHS_PT[this.pickerMonth() - 1]}/${this.pickerYear()}`);
+  readonly filteredPickerEntries = computed(() => {
+    const q = this.pickerSearch().toLowerCase().trim();
+    if (!q) return this.pickerEntries();
+    return this.pickerEntries().filter(e => e.description.toLowerCase().includes(q));
+  });
 
   prevPickerMonth(): void {
     if (this.pickerMonth() === 1) { this.pickerYear.update(y => y - 1); this.pickerMonth.set(12); }
@@ -546,6 +552,7 @@ export class GoalsComponent implements OnInit {
   openPicker(): void {
     const cell = this.detailCell();
     if (cell) { this.pickerYear.set(cell.year); this.pickerMonth.set(cell.month); }
+    this.pickerSearch.set('');
     this.pickerOpen.set(true);
     this.loadRateioPicker();
   }

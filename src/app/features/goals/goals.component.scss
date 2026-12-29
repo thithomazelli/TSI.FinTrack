@@ -567,8 +567,39 @@
   padding: 0 0.25rem;
 }
 
-.rateio-add-btn {
-  margin-top: 0.5rem;
+.rateio-tab-actions {
+  margin-bottom: 0.75rem;
+}
+
+.btn-success {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #16a34a;
+  &:hover { background: rgba(34, 197, 94, 0.25); }
+}
+
+// ── Rateio row in Despesas tfoot ──────────────────────────────────────────────
+.rateio-row td {
+  color: #10b981;
+  font-size: 0.85rem;
+  border-top: 1px solid var(--color-border);
+  background: rgba(16, 185, 129, 0.04);
+  padding: 0.4rem 1.25rem;
+}
+
+.total-net-row td {
+  border-top: 2px solid var(--color-border) !important;
+  background: var(--color-surface-2);
+  padding: 0.5rem 1.25rem;
+}
+
+// ── Detail table using month-table base ───────────────────────────────────────
+.detail-month-table {
+  .date-col { color: var(--color-text-muted); font-size: 0.8rem; white-space: nowrap; }
+  .amount-col { font-variant-numeric: tabular-nums; }
+  .green { color: #10b981; font-weight: 600; }
+  .action-col { width: 2rem; text-align: center; }
+  td:nth-child(2) { width: 100%; }
 }
 
 .btn-remove {
@@ -616,6 +647,27 @@
   padding: 0.2rem 0.4rem;
   margin-left: auto;
   &:hover { color: var(--color-text); }
+}
+
+.picker-search-row {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.picker-search-input {
+  width: 100%;
+  height: 2rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.85rem;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+  &:focus { border-color: var(--color-accent); }
 }
 
 .picker-scroll {
