@@ -157,10 +157,11 @@ async function syncAccount(
   pluggyAccountId: string,
   syncSince: string,
   tableToUpdate: 'accounts' | 'credit_cards',
-): Promise<{ imported: number; matched: number; duplicates: number }> {
+): Promise<{ imported: number; matched: number; duplicates: number; newTxIds: string[] }> {
   const rawTxs = await fetchTransactions(apiKey, pluggyAccountId, syncSince);
 
   let imported = 0, matched = 0, duplicates = 0;
+  const newTxIds: string[] = [];
 
   // Build a map of installment group pluggy_id -> already-seen pluggy group id
   // so all installments of same purchase link to the same group
@@ -221,7 +222,7 @@ async function syncAccount(
       });
       matched++;
     } else {
-      await supabase.from('pluggy_transactions').insert({
+      const { data: ins } = await supabase.from('pluggy_transactions').insert({
         owner_id:                   ownerId,
         account_id:                 tableToUpdate === 'accounts' ? localId : null,
         credit_card_id:             tableToUpdate === 'credit_cards' ? localId : null,
@@ -234,7 +235,8 @@ async function syncAccount(
         installment_number:         installNum,
         installment_total:          installTotal,
         installment_group_pluggy_id: installGroupPluggyId,
-      });
+      }).select('id').single();
+      if (ins?.id) newTxIds.push(ins.id);
       imported++;
     }
   }
@@ -243,7 +245,76 @@ async function syncAccount(
     .update({ pluggy_last_sync_at: new Date().toISOString() })
     .eq('id', localId);
 
-  return { imported, matched, duplicates };
+  return { imported, matched, duplicates, newTxIds };
+}
+
+async function notifyNewTransactions(
+  ownerId: string,
+  txIds: string[],
+  accountNames: Record<string, string>,
+): Promise<void> {
+  if (!txIds.length) return;
+
+  const { data: sub } = await supabase
+    .from('telegram_subscriptions')
+    .select('chat_id')
+    .eq('user_id', ownerId)
+    .eq('notifications_enabled', true)
+    .maybeSingle();
+  if (!sub?.chat_id) return;
+
+  const BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN');
+  if (!BOT_TOKEN) return;
+
+  const chatId = sub.chat_id;
+  const API = `https://api.telegram.org/bot${BOT_TOKEN}`;
+
+  const { data: txs } = await supabase
+    .from('pluggy_transactions')
+    .select('id, description, amount, date, account_id, credit_card_id')
+    .in('id', txIds);
+
+  const toSend = (txs ?? []).slice(0, 10);
+  const extra  = (txs ?? []).length - toSend.length;
+
+  for (const tx of toSend) {
+    const accName = accountNames[tx.account_id ?? tx.credit_card_id ?? ''] ?? '—';
+    const txShort = (tx.id as string).slice(0, 8);
+    const dateFormatted = (tx.date as string).split('-').reverse().join('/');
+    const amtFormatted  = `R$ ${Number(tx.amount).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+    const text =
+      `📥 <b>Nova transação importada</b>\n\n` +
+      `📌 <code>${tx.description}</code>\n` +
+      `💰 ${amtFormatted}\n` +
+      `📅 ${dateFormatted}\n` +
+      `🏦 ${accName}\n\n` +
+      `Toque em <b>Classificar</b> para definir categoria, descrição e pessoa.`;
+    await fetch(`${API}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId, text, parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [[
+            { text: '🏷️ Classificar', callback_data: `pcls:${txShort}` },
+            { text: '❌ Ignorar',      callback_data: `pign:${txShort}` },
+          ]],
+        },
+      }),
+    });
+  }
+
+  if (extra > 0) {
+    await fetch(`${API}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: `... e mais <b>${extra}</b> transação(ões). Use /pendentes para classificar todas.`,
+        parse_mode: 'HTML',
+      }),
+    });
+  }
 }
 
 async function notifyUser(ownerId: string, summary: string): Promise<void> {
@@ -333,7 +404,7 @@ Deno.serve(async (req) => {
     }
 
     const totals = { imported: 0, matched: 0, duplicates: 0 };
-    const ownerSummaries: Record<string, { imported: number; matched: number }> = {};
+    const ownerSummaries: Record<string, { imported: number; matched: number; newTxIds: string[]; accountNames: Record<string, string> }> = {};
     const errors: string[] = [];
 
     const allItems = [
@@ -342,7 +413,7 @@ Deno.serve(async (req) => {
     ];
 
     for (const item of allItems) {
-      let result = { imported: 0, matched: 0, duplicates: 0 };
+      let result = { imported: 0, matched: 0, duplicates: 0, newTxIds: [] as string[] };
       try {
         result = await syncAccount(
           apiKey,
@@ -362,18 +433,25 @@ Deno.serve(async (req) => {
       totals.matched    += result.matched;
       totals.duplicates += result.duplicates;
 
-      if (!ownerSummaries[item.owner_id]) ownerSummaries[item.owner_id] = { imported: 0, matched: 0 };
+      if (!ownerSummaries[item.owner_id]) ownerSummaries[item.owner_id] = { imported: 0, matched: 0, newTxIds: [], accountNames: {} };
       ownerSummaries[item.owner_id].imported += result.imported;
       ownerSummaries[item.owner_id].matched  += result.matched;
+      ownerSummaries[item.owner_id].newTxIds.push(...result.newTxIds);
+      ownerSummaries[item.owner_id].accountNames[item.id] = item.name;
     }
 
     for (const [ownerId, counts] of Object.entries(ownerSummaries)) {
       if (!counts.imported && !counts.matched) continue;
       const lines: string[] = [];
-      if (counts.imported > 0) lines.push(`📥 ${counts.imported} nova(s) transação(ões) importada(s)`);
-      if (counts.matched  > 0) lines.push(`❓ ${counts.matched} transação(ões) aguardando confirmação de duplicata`);
-      const msg = `🔄 <b>Sincronização concluída!</b>\n\n${lines.join('\n')}\n\nUse /pendentes para classificar.`;
-      await notifyUser(ownerId, msg);
+      if (counts.matched  > 0) lines.push(`❓ ${counts.matched} possível(eis) duplicata(s) aguardando confirmação`);
+      const msg = counts.imported > 0
+        ? `🔄 <b>Sincronização concluída!</b>\n\n${lines.length ? lines.join('\n') + '\n\n' : ''}Use /pendentes para classificar.`
+        : `🔄 <b>Sincronização concluída!</b>\n\n${lines.join('\n')}\n\nUse /pendentes para confirmar.`;
+      if (counts.matched > 0) await notifyUser(ownerId, msg);
+      // Send per-transaction notifications for new PENDING imports
+      if (counts.newTxIds.length > 0) {
+        await notifyNewTransactions(ownerId, counts.newTxIds, counts.accountNames);
+      }
     }
 
     return new Response(

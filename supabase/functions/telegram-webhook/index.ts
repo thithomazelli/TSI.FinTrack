@@ -71,7 +71,10 @@ type SessionStep =
   | 'awaiting_people'
   | 'awaiting_status'
   | 'awaiting_confirm'
-  | 'awaiting_pluggy_display';
+  | 'awaiting_pluggy_display'
+  | 'awaiting_pluggy_desc'
+  | 'awaiting_pluggy_cat'
+  | 'awaiting_pluggy_person';
 
 interface SessionData {
   description?: string;
@@ -94,6 +97,11 @@ interface SessionData {
   status?: string;
   // Pluggy classification flow
   pluggyTxId?: string;
+  pluggyDisplay?: string | null;   // null = use original
+  pluggyCatId?: string | null;
+  pluggyCatName?: string;
+  pluggyPersonId?: string | null;
+  pluggyPersonName?: string;
 }
 
 async function getSession(chatId: number): Promise<{ step: SessionStep; data: SessionData } | null> {
@@ -733,6 +741,17 @@ async function handleSessionMessage(
       await sendNextForClassification(chatId, userId);
       break;
     }
+
+    case 'awaiting_pluggy_desc': {
+      const userId = await getUserIdFromChat(chatId);
+      if (!userId) { await send(chatId, '⚠️ Conta não vinculada.'); break; }
+      const txId = session.data.pluggyTxId;
+      if (!txId) { await clearSession(chatId); break; }
+      const display = text.trim();
+      await setSession(chatId, 'awaiting_pluggy_cat', { ...session.data, pluggyDisplay: display });
+      await askPluggyCategory(chatId, userId, txId, display);
+      break;
+    }
   }
 }
 
@@ -911,6 +930,106 @@ async function handleAddOneShot(chatId: number, userId: string, args: string) {
 
 // ─── Pluggy classification helpers ───────────────────────────────────────────
 
+async function startPluggyClassification(chatId: number, userId: string, tx: any): Promise<void> {
+  const { data: accRow } = await supabase
+    .from('accounts').select('name').eq('id', tx.account_id).maybeSingle();
+  const { data: ccRow } = await supabase
+    .from('credit_cards').select('name').eq('id', tx.credit_card_id).maybeSingle();
+  const accLabel = accRow?.name ?? ccRow?.name ?? '—';
+  const txShort  = (tx.id as string).slice(0, 8);
+  const dateFormatted = (tx.date as string).split('-').reverse().join('/');
+  const installInfo   = tx.installment_number && tx.installment_total
+    ? ` (${tx.installment_number}/${tx.installment_total})`
+    : '';
+
+  await setSession(chatId, 'awaiting_pluggy_desc', { pluggyTxId: tx.id });
+  await send(chatId,
+    `💳 <b>Nova transação importada</b>${installInfo}\n\n` +
+    `📌 <code>${tx.description}</code>\n` +
+    `💰 ${fmt(tx.amount)}  |  📅 ${dateFormatted}\n` +
+    `🏦 ${accLabel}\n\n` +
+    `📝 <b>Qual a descrição amigável?</b>\n` +
+    `<i>Ex: "iFood - Jantar", "Uber - Trabalho"</i>`,
+    {
+      reply_markup: {
+        inline_keyboard: [[
+          { text: '✅ Usar original', callback_data: `pdesc_orig:${txShort}` },
+          { text: '❌ Cancelar',      callback_data: 'flow_cancel' },
+        ]],
+      },
+    }
+  );
+}
+
+async function askPluggyCategory(chatId: number, userId: string, txId: string, display: string | null | undefined): Promise<void> {
+  const { data: cats } = await supabase
+    .from('categories').select('id, name').eq('owner_id', userId).order('name').limit(12);
+  const txShort = txId.slice(0, 8);
+
+  const rows: { text: string; callback_data: string }[][] = [];
+  const items = (cats ?? []) as { id: string; name: string }[];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2).map(c => ({
+      text: c.name,
+      callback_data: `pcat2:${txShort}:${c.id.slice(0, 8)}`,
+    })));
+  }
+  rows.push([{ text: '➡️ Sem categoria', callback_data: `pcat2sk:${txShort}` }]);
+
+  const displayLabel = display ? `"<b>${display}</b>"` : 'original';
+  await send(chatId,
+    `✅ Descrição salva como ${displayLabel}!\n\n📁 <b>Qual a categoria?</b>`,
+    { reply_markup: { inline_keyboard: rows } }
+  );
+}
+
+async function askPluggyPerson(chatId: number, userId: string, txId: string, catName: string | undefined): Promise<void> {
+  const { data: people } = await supabase
+    .from('people').select('id, name').eq('owner_id', userId).order('name');
+  const txShort = txId.slice(0, 8);
+
+  const rows: { text: string; callback_data: string }[][] = (people ?? []).map(p => ([{
+    text: p.name,
+    callback_data: `pper:${txShort}:${p.id.slice(0, 8)}`,
+  }]));
+  rows.push([{ text: '👥 Nenhum', callback_data: `ppersk:${txShort}` }]);
+
+  const catLabel = catName ? ` / <b>${catName}</b>` : '';
+  await send(chatId,
+    `✅ Categoria salva${catLabel}!\n\n👤 <b>Quem realizou essa transação?</b>`,
+    { reply_markup: { inline_keyboard: rows } }
+  );
+}
+
+async function finishPluggyClassification(
+  chatId: number, userId: string,
+  txId: string, display: string | null | undefined,
+  catId: string | null | undefined, catName: string | undefined,
+  personId: string | null | undefined, personName: string | undefined,
+): Promise<void> {
+  await supabase.from('pluggy_transactions').update({
+    display_description: display ?? null,
+    category_id:         catId   ?? null,
+    person_id:           personId ?? null,
+    status:              'CONFIRMED',
+    updated_at:          new Date().toISOString(),
+  }).eq('id', txId);
+  await clearSession(chatId);
+
+  const descLabel   = display ?? '(original)';
+  const catLabel    = catName    ? `📁 ${catName}` : '';
+  const personLabel = personName ? `👤 ${personName}` : '';
+  const meta = [catLabel, personLabel].filter(Boolean).join('  ');
+
+  await send(chatId,
+    `✅ <b>Transação classificada!</b>\n\n` +
+    `📌 ${descLabel}\n` +
+    `${meta ? meta + '\n' : ''}` +
+    `\nPróxima →`
+  );
+  await sendNextForClassification(chatId, userId);
+}
+
 async function sendMatchedTx(chatId: number, tx: any) {
   const matchedDesc   = tx.matched_desc   ?? tx.description;
   const matchedAmount = tx.matched_amount ?? tx.amount;
@@ -935,32 +1054,8 @@ async function sendMatchedTx(chatId: number, tx: any) {
 }
 
 async function sendPendingTx(chatId: number, userId: string, tx: any) {
-  const { data: cats } = await supabase
-    .from('categories').select('id, name').eq('owner_id', userId).order('name').limit(8);
-  const { data: accRow } = await supabase
-    .from('accounts').select('name').eq('id', tx.account_id).maybeSingle();
-  const accLabel = accRow?.name ?? '—';
-  const txShort = (tx.id as string).slice(0, 8);
-
-  const rows: { text: string; callback_data: string }[][] = [];
-  const items = (cats ?? []) as { id: string; name: string }[];
-  for (let i = 0; i < items.length; i += 2) {
-    rows.push(items.slice(i, i + 2).map(c => ({
-      text: c.name,
-      callback_data: `pcat:${txShort}:${c.id.slice(0, 8)}`,
-    })));
-  }
-  rows.push([{ text: '➡️ Pular categoria', callback_data: `psk:${txShort}` }]);
-
-  await send(chatId,
-    `💳 <b>Nova transação importada</b>\n\n` +
-    `📌 <code>${tx.description}</code>\n` +
-    `💰 ${fmt(tx.amount)}\n` +
-    `📅 ${formatDateBR(tx.date)}\n` +
-    `🏦 ${accLabel}\n\n` +
-    `📁 Qual a categoria?`,
-    { reply_markup: { inline_keyboard: rows } }
-  );
+  // Use new 3-step flow
+  await startPluggyClassification(chatId, userId, tx);
 }
 
 async function sendNextForClassification(chatId: number, userId: string) {
@@ -1140,14 +1235,131 @@ async function handleCallback(cq: { id: string; data: string; message: { chat: {
     // Keep as new separate transaction (don't merge)
     const txShort = cbData.split(':')[1];
     const { data: txRow } = await supabase
-      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+      .from('pluggy_transactions').select('*').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
     if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
-    // Set to PENDING so user can classify category next
+    // Set to PENDING so user can classify via new flow
     await supabase.from('pluggy_transactions')
       .update({ status: 'PENDING', matched_entry_id: null, updated_at: new Date().toISOString() })
       .eq('id', txRow.id);
     await answerCallback(cq.id, 'Criando separado');
     await sendPendingTx(chatId, userId, txRow);
+    return;
+  }
+
+  // ── New 3-step classification callbacks ──────────────────────────────────
+
+  if (cbData.startsWith('pcls:')) {
+    // Start classification flow for a specific tx
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('*').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    await answerCallback(cq.id);
+    await startPluggyClassification(chatId, userId, txRow);
+    return;
+  }
+
+  if (cbData.startsWith('pign:')) {
+    // Ignore transaction
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    await supabase.from('pluggy_transactions')
+      .update({ status: 'IGNORED', updated_at: new Date().toISOString() })
+      .eq('id', txRow.id);
+    await clearSession(chatId);
+    await answerCallback(cq.id, 'Ignorado');
+    await send(chatId, '🗑️ Transação ignorada.');
+    await sendNextForClassification(chatId, userId);
+    return;
+  }
+
+  if (cbData.startsWith('pdesc_orig:')) {
+    // Use original description → go to category step
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    await setSession(chatId, 'awaiting_pluggy_cat', { pluggyTxId: txRow.id, pluggyDisplay: null });
+    await answerCallback(cq.id, 'Descrição original mantida');
+    await askPluggyCategory(chatId, userId, txRow.id, null);
+    return;
+  }
+
+  if (cbData.startsWith('pcat2:')) {
+    // pcat2:<txShort>:<catShort>
+    const parts   = cbData.split(':');
+    const txShort = parts[1];
+    const catShort = parts[2];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    const { data: catRow } = await supabase
+      .from('categories').select('id, name').like('id', `${catShort}%`).eq('owner_id', userId).maybeSingle();
+    const session2 = await getSession(chatId);
+    const display2 = session2?.data?.pluggyDisplay;
+    await setSession(chatId, 'awaiting_pluggy_person', {
+      pluggyTxId: txRow.id, pluggyDisplay: display2,
+      pluggyCatId: catRow?.id ?? null, pluggyCatName: catRow?.name,
+    });
+    await answerCallback(cq.id, `Categoria: ${catRow?.name ?? '?'}`);
+    await askPluggyPerson(chatId, userId, txRow.id, catRow?.name);
+    return;
+  }
+
+  if (cbData.startsWith('pcat2sk:')) {
+    // Skip category → go to person
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    const session2 = await getSession(chatId);
+    const display2 = session2?.data?.pluggyDisplay;
+    await setSession(chatId, 'awaiting_pluggy_person', {
+      pluggyTxId: txRow.id, pluggyDisplay: display2,
+      pluggyCatId: null, pluggyCatName: undefined,
+    });
+    await answerCallback(cq.id, 'Categoria pulada');
+    await askPluggyPerson(chatId, userId, txRow.id, undefined);
+    return;
+  }
+
+  if (cbData.startsWith('pper:')) {
+    // pper:<txShort>:<personShort>
+    const parts      = cbData.split(':');
+    const txShort    = parts[1];
+    const personShort = parts[2];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    const { data: personRow } = await supabase
+      .from('people').select('id, name').like('id', `${personShort}%`).eq('owner_id', userId).maybeSingle();
+    const session2 = await getSession(chatId);
+    const d = session2?.data ?? {};
+    await answerCallback(cq.id, `Pessoa: ${personRow?.name ?? '?'}`);
+    await finishPluggyClassification(
+      chatId, userId, txRow.id,
+      d.pluggyDisplay, d.pluggyCatId, d.pluggyCatName,
+      personRow?.id ?? null, personRow?.name,
+    );
+    return;
+  }
+
+  if (cbData.startsWith('ppersk:')) {
+    // Skip person → finish
+    const txShort = cbData.split(':')[1];
+    const { data: txRow } = await supabase
+      .from('pluggy_transactions').select('id').like('id', `${txShort}%`).eq('owner_id', userId).maybeSingle();
+    if (!txRow) { await answerCallback(cq.id, 'Transação não encontrada'); return; }
+    const session2 = await getSession(chatId);
+    const d = session2?.data ?? {};
+    await answerCallback(cq.id, 'Concluído');
+    await finishPluggyClassification(
+      chatId, userId, txRow.id,
+      d.pluggyDisplay, d.pluggyCatId, d.pluggyCatName,
+      null, undefined,
+    );
     return;
   }
 }
