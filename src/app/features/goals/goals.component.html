@@ -154,7 +154,7 @@
                   <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
-                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}</td>
                     <td class="text-right">
                       @if (cell.rateio > 0) {
                         <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
@@ -193,7 +193,7 @@
                   <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
-                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}</td>
                     <td class="text-right">
                       @if (cell.rateio > 0) {
                         <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
