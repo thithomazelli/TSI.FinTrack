@@ -113,8 +113,17 @@ export class OpenFinanceComponent implements OnInit {
   readonly modalTab     = signal<'details' | 'link' | 'create'>('details');
 
   // Link tab state
-  readonly linkResults  = signal<FinTrackMatch[]>([]);
-  readonly linkLoading  = signal(false);
+  readonly linkResults      = signal<FinTrackMatch[]>([]);
+  readonly linkLoading      = signal(false);
+  readonly linkBillFilter   = signal<string>('');      // "YYYY-MM" of selected bill month
+  readonly linkBillOptions  = signal<{ label: string; value: string }[]>([]);
+  readonly linkSearch       = signal('');
+
+  readonly linkResultsFiltered = computed(() => {
+    const q = this.linkSearch().toLowerCase().trim();
+    if (!q) return this.linkResults();
+    return this.linkResults().filter(r => r.description.toLowerCase().includes(q));
+  });
 
   // Bulk-link step: shown after user picks a match for an installment tx
   readonly bulkLinkRows    = signal<BulkLinkRow[]>([]);
@@ -705,15 +714,20 @@ export class OpenFinanceComponent implements OnInit {
     this.openModal(tx, 'link');
   }
 
+  async changeBillFilter(value: string) {
+    this.linkBillFilter.set(value);
+    const tx = this.modalTx();
+    if (tx) await this._fetchLinkResults(tx);
+  }
+
   async _fetchLinkResults(tx: PluggyTx) {
     this.linkResults.set([]);
+    this.linkSearch.set('');
     this.linkLoading.set(true);
 
     try {
       const txDate = new Date(tx.date);
-      const from = new Date(txDate); from.setDate(from.getDate() - 7);
-      const to   = new Date(txDate); to.setDate(to.getDate() + 7);
-      const fmt  = (d: Date) => d.toISOString().split('T')[0];
+      const fmt    = (d: Date) => d.toISOString().split('T')[0];
 
       // Find pluggy_transaction ids already linked so we can exclude them
       const { data: linked } = await this.db
@@ -727,49 +741,68 @@ export class OpenFinanceComponent implements OnInit {
       let fintrackEntries: any[] = [];
 
       if (tx.credit_card_id) {
-        // Cartão: busca por purchase_date ±7d (compra simples) OU date ±30d (parcelas, onde
-        // tx.date do Pluggy = data de faturamento ≈ due_date da fatura no FinTrack)
-        const billFrom = new Date(txDate); billFrom.setDate(billFrom.getDate() - 30);
-        const billTo   = new Date(txDate); billTo.setDate(billTo.getDate() + 30);
-        const [{ data: byPurchase }, { data: byDate }] = await Promise.all([
-          this.db.from('transactions')
-            .select('id, description, amount, date, purchase_date, credit_card_id')
-            .eq('credit_card_id', tx.credit_card_id)
-            .gte('purchase_date', fmt(from)).lte('purchase_date', fmt(to))
-            .limit(100),
-          this.db.from('transactions')
-            .select('id, description, amount, date, purchase_date, credit_card_id')
-            .eq('credit_card_id', tx.credit_card_id)
-            .gte('date', fmt(billFrom)).lte('date', fmt(billTo))
-            .limit(100),
-        ]);
-        const seen = new Set<string>();
-        const merged = [...(byPurchase ?? []), ...(byDate ?? [])].filter((t: any) => {
-          if (seen.has(t.id)) return false;
-          seen.add(t.id);
-          return !linkedTxIds.has(t.id);
-        });
-        fintrackTxs = merged;
+        // Load all available bill months for this card as filter options
+        const { data: allTxs } = await this.db.from('transactions')
+          .select('id, date')
+          .eq('credit_card_id', tx.credit_card_id)
+          .order('date', { ascending: false });
 
-      } else if (tx.type === 'DEBIT' && tx.account_id) {
-        // Débito em conta → só transactions da mesma conta sem vínculo
-        const { data } = await this.db.from('transactions')
-          .select('id, description, amount, date, account_id')
-          .eq('account_id', tx.account_id)
-          .gte('date', fmt(from)).lte('date', fmt(to))
-          .order('date', { ascending: false })
-          .limit(100);
-        fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+        const monthSet = new Map<string, string>(); // "YYYY-MM" → label
+        for (const t of allTxs ?? []) {
+          const d = new Date(t.date + 'T12:00:00');
+          const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          if (!monthSet.has(key)) {
+            const MPTS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+            monthSet.set(key, `${MPTS[d.getMonth()]}/${String(d.getFullYear()).slice(2)}`);
+          }
+        }
+        const opts = Array.from(monthSet.entries())
+          .sort((a, b) => b[0].localeCompare(a[0]))
+          .map(([value, label]) => ({ label, value }));
+        this.linkBillOptions.set(opts);
 
-      } else if (tx.type === 'CREDIT' && tx.account_id) {
-        // Crédito em conta (entrada) → só entries da mesma conta sem vínculo
-        const { data } = await this.db.from('entries')
-          .select('id, description, amount, date, account_id')
-          .eq('account_id', tx.account_id)
-          .gte('date', fmt(from)).lte('date', fmt(to))
-          .order('date', { ascending: false })
-          .limit(100);
-        fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+        // Default filter = same month/year as the Pluggy tx billing date
+        const defaultBill = `${txDate.getFullYear()}-${String(txDate.getMonth() + 1).padStart(2, '0')}`;
+        const activeBill  = this.linkBillFilter() || (opts.some(o => o.value === defaultBill) ? defaultBill : (opts[0]?.value ?? defaultBill));
+        this.linkBillFilter.set(activeBill);
+
+        // Fetch: transactions in the selected bill month
+        const [bY, bM] = activeBill.split('-').map(Number);
+        const billStart = new Date(bY, bM - 1, 1);
+        const billEnd   = new Date(bY, bM, 0); // last day of month
+        const { data: byBill } = await this.db.from('transactions')
+          .select('id, description, amount, date, purchase_date, credit_card_id')
+          .eq('credit_card_id', tx.credit_card_id)
+          .gte('date', fmt(billStart)).lte('date', fmt(billEnd))
+          .limit(200);
+
+        fintrackTxs = (byBill ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+
+      } else if (tx.credit_card_id === null) {
+        this.linkBillOptions.set([]);
+        this.linkBillFilter.set('');
+
+        const from = new Date(txDate); from.setDate(from.getDate() - 7);
+        const to   = new Date(txDate); to.setDate(to.getDate() + 7);
+
+        if (tx.type === 'DEBIT' && tx.account_id) {
+          const { data } = await this.db.from('transactions')
+            .select('id, description, amount, date, account_id')
+            .eq('account_id', tx.account_id)
+            .gte('date', fmt(from)).lte('date', fmt(to))
+            .order('date', { ascending: false })
+            .limit(100);
+          fintrackTxs = (data ?? []).filter((t: any) => !linkedTxIds.has(t.id));
+
+        } else if (tx.type === 'CREDIT' && tx.account_id) {
+          const { data } = await this.db.from('entries')
+            .select('id, description, amount, date, account_id')
+            .eq('account_id', tx.account_id)
+            .gte('date', fmt(from)).lte('date', fmt(to))
+            .order('date', { ascending: false })
+            .limit(100);
+          fintrackEntries = (data ?? []).filter((e: any) => !linkedEntryIds.has(e.id));
+        }
       }
 
       // For installment txs, extract the installment number so we can boost exact matches

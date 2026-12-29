@@ -377,50 +377,77 @@
         <!-- ── Tab: Vincular ── -->
         @if (modalTab() === 'link') {
           <div class="link-results-wrap">
+
+            <!-- Filters: bill selector + search -->
+            @if (!linkLoading()) {
+              <div class="link-filters">
+                @if (linkBillOptions().length > 0) {
+                  <div class="link-filter-group">
+                    <label class="link-filter-label">Fatura</label>
+                    <select class="link-filter-select"
+                            [ngModel]="linkBillFilter()"
+                            (ngModelChange)="changeBillFilter($event)">
+                      @for (opt of linkBillOptions(); track opt.value) {
+                        <option [value]="opt.value">{{ opt.label }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+                <div class="link-filter-group link-search-group">
+                  <label class="link-filter-label">Buscar</label>
+                  <input class="link-search-input" type="text" placeholder="Filtrar por descrição…"
+                         [value]="linkSearch()"
+                         (input)="linkSearch.set($any($event.target).value)" />
+                </div>
+              </div>
+            }
+
             @if (linkLoading()) {
               <div class="link-loading">
                 <div class="of-spinner small"></div>
                 <span>Buscando lançamentos…</span>
               </div>
-            } @else if (linkResults().length === 0) {
+            } @else if (linkResultsFiltered().length === 0) {
               <div class="link-empty">
-                <p>Nenhum lançamento encontrado para esta conta no período.</p>
-                <small>Verifique se o lançamento já foi confirmado ou ignorado anteriormente.</small>
+                @if (linkResults().length > 0) {
+                  <p>Nenhum resultado para "{{ linkSearch() }}".</p>
+                } @else {
+                  <p>Nenhum lançamento encontrado nesta fatura.</p>
+                  <small>Tente selecionar outra fatura ou verifique se o lançamento foi confirmado anteriormente.</small>
+                }
               </div>
             } @else {
               <table class="link-table">
                 <thead>
                   <tr>
                     <th class="col-link-date">Data</th>
-                    <th class="col-link-desc">Descrição</th>
-                    <th class="col-link-origin">Origem</th>
                     @if (modalTx()!.credit_card_id) {
                       <th class="col-link-bill">Fatura</th>
                     }
+                    <th class="col-link-desc">Descrição</th>
+                    <th class="col-link-origin">Origem</th>
                     <th class="col-link-amt right">Valor</th>
                     <th class="col-link-damt right">Δ valor</th>
-                    <th class="col-link-ddays right">Δ dias</th>
                     <th class="col-link-action"></th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (m of linkResults(); track m.id) {
+                  @for (m of linkResultsFiltered(); track m.id) {
                     <tr class="link-row" [class.exact]="m.amountDiff < 1">
                       <td class="col-link-date">{{ m.date | date:'dd/MM/yy' }}</td>
+                      @if (modalTx()!.credit_card_id) {
+                        <td class="col-link-bill">{{ fmtBill(m.billDate) }}</td>
+                      }
                       <td class="col-link-desc"><span class="link-desc" [title]="m.description">{{ m.description }}</span></td>
                       <td class="col-link-origin">
                         <span class="link-kind" [class.tx]="m.kind === 'tx'" [class.entry]="m.kind === 'entry'">
                           {{ m.kind === 'tx' ? 'Transação' : 'Lançamento' }}
                         </span>
                       </td>
-                      @if (modalTx()!.credit_card_id) {
-                        <td class="col-link-bill">{{ fmtBill(m.billDate) }}</td>
-                      }
                       <td class="col-link-amt right amount-col">{{ m.amount | currency:'BRL':'symbol':'1.2-2':'pt-BR' }}</td>
                       <td class="col-link-damt right diff-col" [class.diff-ok]="m.amountDiff < 5">
                         {{ m.amountDiff < 0.1 ? '—' : (m.amountDiff | number:'1.1-1') + '%' }}
                       </td>
-                      <td class="col-link-ddays right diff-col" [class.diff-ok]="m.dateDiff <= 1">{{ m.dateDiff | number:'1.0-0' }}d</td>
                       <td class="col-link-action" style="text-align:right">
                         <button class="btn btn-primary btn-xs" (click)="confirmLink(m)">Vincular</button>
                       </td>
