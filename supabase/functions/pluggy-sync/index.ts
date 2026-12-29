@@ -441,7 +441,10 @@ Deno.serve(async (req) => {
     }
 
     for (const [ownerId, counts] of Object.entries(ownerSummaries)) {
-      if (!counts.imported && !counts.matched) continue;
+      if (!counts.imported && !counts.matched) {
+        await notifyUser(ownerId, '🔄 <b>Sincronização concluída!</b>\n\nNenhum registro novo encontrado.');
+        continue;
+      }
       const lines: string[] = [];
       if (counts.matched  > 0) lines.push(`❓ ${counts.matched} possível(eis) duplicata(s) aguardando confirmação`);
       const msg = counts.imported > 0
