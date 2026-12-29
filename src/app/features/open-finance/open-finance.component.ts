@@ -935,17 +935,20 @@ export class OpenFinanceComponent implements OnInit {
       const { data: siblings } = await query.order('date', { ascending: true });
       const siblingTxs: PluggyTx[] = (siblings ?? []) as PluggyTx[];
 
-      // 2. Load all FinTrack candidates from the SAME series as currentMatch (by description prefix).
-      //    Exclude already-linked txs and those with bill dates before the current Pluggy tx date
-      //    (past installments already confirmed) to prevent false matches.
-      const ftDescPrefix = currentMatch.description.replace(/[\s\-–]+\d{1,3}\/\d{1,3}$/, '').trim();
+      // 2. Load all unlinked FinTrack candidates on this card with future bill dates.
+      //    Use amount tolerance (±2%) instead of description prefix so that parallel purchase
+      //    series (e.g. two groups of people) with the same amount are all included in the pool.
+      //    The sequential scoring + claimedFinTrackIds deduplication then distributes them correctly.
+      const amtMin = currentTx.amount * 0.98;
+      const amtMax = currentTx.amount * 1.02;
       const { data: ftSeries } = await this.db.from('transactions')
         .select('id, description, amount, date, purchase_date')
         .eq('credit_card_id', currentTx.credit_card_id)
-        .ilike('description', `${ftDescPrefix}%`)
-        .is('pluggy_transaction_id', null)   // exclude already-linked
-        .gte('date', currentTx.date)         // only same or future bill dates
-        .limit(50);
+        .is('pluggy_transaction_id', null)
+        .gte('date', currentTx.date)
+        .gte('amount', amtMin)
+        .lte('amount', amtMax)
+        .limit(200);
       const ftPool: any[] = ftSeries ?? [];
 
       const instNumOf = (desc: string): number | null => {
