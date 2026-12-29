@@ -921,31 +921,32 @@ export class OpenFinanceComponent implements OnInit {
     // Find or create the bill for this year/month
     const { data: bill, error: billErr } = await this.db
       .from('credit_card_bills')
-      .select('id')
+      .select('id, due_date')
       .eq('credit_card_id', tx.credit_card_id)
       .eq('year', year)
       .eq('month', month)
       .maybeSingle();
     if (billErr) throw new Error(billErr.message);
 
-    let billId = bill?.id;
+    let billId   = bill?.id;
+    let billDueDate = bill?.due_date as string | null;
     if (!billId) {
       const { data: newBill, error: createErr } = await this.db
         .from('credit_card_bills')
         .insert({ owner_id: ownerId, credit_card_id: tx.credit_card_id, year, month, status: 'OPEN', total_amount: 0 })
-        .select('id')
+        .select('id, due_date')
         .single();
       if (createErr) throw new Error(createErr.message);
-      billId = newBill.id;
+      billId      = newBill.id;
+      billDueDate = newBill.due_date as string | null;
     }
 
-    // For installments 2+, derive a date within the correct month
-    let txDate = tx.date;
-    if (installmentNumber && installmentNumber > 1) {
-      const base = new Date(tx.date);
-      const day  = Math.min(base.getDate(), new Date(year, month, 0).getDate());
-      txDate = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    }
+    // date = due_date of the bill (payment date), so tx appears in the correct month in Movimentos
+    // purchase_date = actual purchase date from Pluggy
+    const purchaseDate = tx.date;
+    const lastDayOfMonth = new Date(year, month, 0).getDate();
+    const fallbackDate = `${year}-${String(month).padStart(2,'0')}-${String(lastDayOfMonth).padStart(2,'0')}`;
+    const txDate = billDueDate ?? fallbackDate;
 
     const isInstallment = totalInstallments && totalInstallments > 1;
     const description = isInstallment
@@ -957,6 +958,7 @@ export class OpenFinanceComponent implements OnInit {
       description,
       amount:              tx.amount,
       date:                txDate,
+      purchase_date:       purchaseDate,
       credit_card_id:      tx.credit_card_id,
       credit_card_bill_id: billId,
       category_id:         categoryId,
