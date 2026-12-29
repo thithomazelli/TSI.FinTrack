@@ -727,9 +727,16 @@ tr.of-row.loading { opacity: 0.5; pointer-events: none; }
   width: 100%;
   border-collapse: collapse;
   font-size: 0.8rem;
+  table-layout: fixed;
   th, td { padding: 0.4rem 0.75rem; text-align: left; border-top: 1px solid var(--color-border); }
   th { font-weight: 600; color: var(--color-text-2); font-size: 0.72rem; border-top: none; }
+  th:nth-child(1) { width: 2rem; }
+  th:nth-child(2) { width: 4rem; }
+  th:nth-child(3) { /* description — takes remaining space */ }
+  th:nth-child(4) { width: 5.5rem; }
+  th:nth-child(5) { width: 6.5rem; }
   .text-right { text-align: right; }
+  .sib-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   input[type="checkbox"] { cursor: pointer; }
 }
 .siblings-row--current { background: color-mix(in srgb, var(--color-accent) 6%, transparent); font-weight: 500; }

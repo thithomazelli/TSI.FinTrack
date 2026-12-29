@@ -504,7 +504,8 @@
                             <tr>
                               <th></th>
                               <th>Parcela</th>
-                              <th>Data</th>
+                              <th>Descrição</th>
+                              <th>Fatura</th>
                               <th class="text-right">Valor</th>
                             </tr>
                           </thead>
@@ -513,14 +514,16 @@
                             <tr class="siblings-row siblings-row--current">
                               <td><input type="checkbox" checked disabled /></td>
                               <td>{{ inst.number }}/{{ inst.total }}</td>
-                              <td>{{ modalTx()!.date | date:'dd/MM/yy' }}</td>
+                              <td class="sib-desc">{{ createForm().description || modalTx()!.description }}</td>
+                              <td>{{ selectedBillLabel() }}</td>
                               <td class="text-right">R$ {{ modalTx()!.amount | number:'1.2-2' }}</td>
                             </tr>
                             @for (sib of siblingInstallments(); track sib.id) {
                               <tr class="siblings-row" [class.siblings-row--unchecked]="!sib.selected">
                                 <td><input type="checkbox" [checked]="sib.selected" (change)="toggleSibling(sib.id)" /></td>
                                 <td>{{ sib.installmentNumber }}/{{ inst.total }}</td>
-                                <td>{{ sib.date | date:'dd/MM/yy' }}</td>
+                                <td class="sib-desc">{{ sib.description }}</td>
+                                <td>{{ sib.date | date:"MMM/yy" : undefined : 'pt-BR' }}</td>
                                 <td class="text-right">R$ {{ sib.amount | number:'1.2-2' }}</td>
                               </tr>
                             }

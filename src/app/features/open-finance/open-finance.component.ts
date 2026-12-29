@@ -991,6 +991,12 @@ export class OpenFinanceComponent implements OnInit {
     return null;
   }
 
+  readonly selectedBillLabel = computed(() => {
+    const f = this.createForm();
+    return this.openBills().find(b => b.year === f.billYear && b.month === f.billMonth)?.label
+      ?? `${f.billMonth}/${f.billYear}`;
+  });
+
   trackById(_: number, t: PluggyTx) { return t.id; }
 
   get selectedCount() { return this.selected().size; }
