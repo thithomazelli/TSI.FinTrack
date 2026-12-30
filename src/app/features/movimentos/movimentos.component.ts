@@ -481,12 +481,36 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
 
   readonly tableSearchQuery = signal('');
 
-  readonly tableSearchFn: GroupSearchFn<MovimentoItem> = (item, q) =>
-    item.description.toLowerCase().includes(q) ||
-    this.categoryName(item.categoryId).toLowerCase().includes(q) ||
-    this.payerName(item).toLowerCase().includes(q);
+  readonly tableSearchFn: GroupSearchFn<MovimentoItem> = (item, q) => {
+    const normalQ = q.replace(',', '.');
+    const amountBr = item.amount.toFixed(2).replace('.', ',');
+    const amountEn = item.amount.toFixed(2);
+    return (
+      item.description.toLowerCase().includes(q) ||
+      (item.displayDescription ?? '').toLowerCase().includes(q) ||
+      this.categoryName(item.categoryId).toLowerCase().includes(q) ||
+      this.payerName(item).toLowerCase().includes(q) ||
+      amountBr.includes(q) ||
+      amountEn.includes(normalQ)
+    );
+  };
 
   readonly activeInsert = signal<GroupInsertEvent | null>(null);
+
+  // Tab navigation
+  readonly activeTabId = signal<string | null>(null);
+
+  readonly activeTabGroups = computed<TableGroup<MovimentoItem>[]>(() => {
+    const all = this.tableGroups();
+    const tab = this.activeTabId();
+    if (!tab) return all;
+    return all.filter(g => g.id === tab);
+  });
+
+  setActiveTab(id: string | null): void {
+    this.activeTabId.set(id);
+    this.selectedIds.set(new Set());
+  }
 
   readonly tableGroups = computed<TableGroup<MovimentoItem>[]>(() => {
     const items = this.filteredItems();

@@ -400,8 +400,43 @@
         </div>
       </div>
     }
+    <!-- Tab bar -->
+    <div class="mov-tabs-bar">
+      <div class="mov-tabs">
+        <button class="mov-tab" [class.is-active]="activeTabId() === null" (click)="setActiveTab(null)">
+          Todos
+        </button>
+        @for (group of tableGroups(); track group.id) {
+          <button class="mov-tab" [class.is-active]="activeTabId() === group.id" (click)="setActiveTab(group.id)">
+            {{ group.label }}
+            @if (group.badge) {
+              <span class="mov-tab-badge" [class]="group.badgeClass ?? ''">{{ group.badge }}</span>
+            }
+            <span class="mov-tab-count">{{ group.items.length }}</span>
+          </button>
+        }
+      </div>
+      <!-- Inline filters: status chips + category -->
+      <div class="mov-inline-filters">
+        <div class="mov-status-chips">
+          <button class="mov-status-chip" [class.is-active]="filterStatuses().has('REALIZED')" (click)="toggleFilterStatus('REALIZED')">Realizado</button>
+          <button class="mov-status-chip" [class.is-active]="filterStatuses().has('PROJECTED')" (click)="toggleFilterStatus('PROJECTED')">Projetado</button>
+          <button class="mov-status-chip" [class.is-active]="filterStatuses().has('ESTIMATED')" (click)="toggleFilterStatus('ESTIMATED')">Estimado</button>
+        </div>
+        <select class="mov-cat-select" [ngModel]="filterCategoryId()" (ngModelChange)="filterCategoryId.set($event)">
+          <option value="">Categoria</option>
+          @for (cat of categories(); track cat.id) {
+            <option [value]="cat.id">{{ cat.name }}</option>
+          }
+        </select>
+        @if (activeFilterCount() > 0) {
+          <button class="mov-clear-filters" (click)="clearFilters()" title="Limpar filtros">✕</button>
+        }
+      </div>
+    </div>
+
     <tsi-grouped-table
-      [groups]="tableGroups()"
+      [groups]="activeTabGroups()"
       [searchFn]="tableSearchFn"
       (queryChange)="tableSearchQuery.set($event)"
       [searchPlaceholder]="'movimentos.search' | translate"
