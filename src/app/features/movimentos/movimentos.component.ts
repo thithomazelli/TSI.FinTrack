@@ -149,6 +149,129 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   openOverdueModal(): void { this.showOverdueModal.set(true); }
   closeOverdueModal(): void { this.showOverdueModal.set(false); }
 
+  // ── Atribuir Pessoas 2027 ────────────────────────────────────────────────
+  readonly showAssignModal   = signal(false);
+  readonly assignLoading     = signal(false);
+  readonly assignFilterMonth = signal<number | null>(null);
+  readonly assignSearch      = signal('');
+
+  private _allAssignGroups: {
+    groupId: string | null; description: string; ids: string[];
+    totalAmount: number; count: number; firstDate: string;
+    suggestedPersonId: string | null;
+  }[] = [];
+
+  readonly assignGroups = signal<typeof this._allAssignGroups>([]);
+
+  readonly assignFilteredGroups = computed(() => {
+    const month  = this.assignFilterMonth();
+    const search = this.assignSearch().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return this.assignGroups().filter(g => {
+      if (month !== null) {
+        const m = new Date(g.firstDate + 'T00:00:00').getMonth() + 1;
+        if (m !== month) return false;
+      }
+      if (search) {
+        const desc = g.description.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (!desc.includes(search)) return false;
+      }
+      return true;
+    });
+  });
+
+  readonly assignAutoCount = computed(() => {
+    return this.assignFilteredGroups().filter(g => g.suggestedPersonId !== null).length;
+  });
+
+  private _normalizeStr(s: string): string {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  async openAssignModal(): Promise<void> {
+    this.assignLoading.set(true);
+    try {
+      const db = this.supabase.client;
+      const { data } = await db
+        .from('transactions')
+        .select('id, description, amount, installment_group_id, date')
+        .gte('date', '2027-01-01')
+        .or('person_ids.is.null,person_ids.eq.{}')
+        .in('status', ['PROJECTED', 'ESTIMATED'])
+        .order('date')
+        .order('description');
+
+      const people = this.peopleWithGoals();
+      const map = new Map<string, typeof this._allAssignGroups[0]>();
+      for (const r of data ?? []) {
+        const key = r.installment_group_id ?? r.id;
+        const desc = (r.description as string).replace(/\s*-\s*\d{1,3}\/\d{1,3}$/, '').trim();
+        if (!map.has(key)) {
+          const normDesc = this._normalizeStr(desc);
+          const matched = people.find(p => normDesc.includes(this._normalizeStr(p.name)));
+          map.set(key, {
+            groupId: r.installment_group_id ?? null,
+            description: desc, ids: [], totalAmount: 0,
+            count: 0, firstDate: r.date,
+            suggestedPersonId: matched?.id ?? null,
+          });
+        }
+        const g = map.get(key)!;
+        g.ids.push(r.id);
+        g.totalAmount += Number(r.amount);
+        g.count++;
+      }
+      this._allAssignGroups = [...map.values()];
+      this.assignGroups.set(this._allAssignGroups);
+      this.assignFilterMonth.set(null);
+      this.assignSearch.set('');
+      this.showAssignModal.set(true);
+    } finally {
+      this.assignLoading.set(false);
+    }
+  }
+
+  closeAssignModal(): void { this.showAssignModal.set(false); }
+
+  async assignPersonToGroup(groupId: string | null, groupIds: string[], personId: string | null): Promise<void> {
+    this.assignLoading.set(true);
+    try {
+      const db = this.supabase.client;
+      const personIds = personId ? [personId] : [];
+      await db.from('transactions').update({ person_ids: personIds, person_id: personId }).in('id', groupIds);
+      const key = groupId ?? groupIds[0];
+      this._allAssignGroups = this._allAssignGroups.filter(
+        g => (g.groupId ?? g.ids[0]) !== key
+      );
+      this.assignGroups.set([...this._allAssignGroups]);
+    } catch {
+      this.toast.error('Erro ao salvar');
+    } finally {
+      this.assignLoading.set(false);
+    }
+  }
+
+  async autoAssignByName(): Promise<void> {
+    const toProcess = this.assignFilteredGroups().filter(g => g.suggestedPersonId !== null);
+    if (!toProcess.length) return;
+    this.assignLoading.set(true);
+    try {
+      const db = this.supabase.client;
+      for (const g of toProcess) {
+        const pid = g.suggestedPersonId!;
+        await db.from('transactions').update({ person_ids: [pid], person_id: pid }).in('id', g.ids);
+      }
+      const processedKeys = new Set(toProcess.map(g => g.groupId ?? g.ids[0]));
+      this._allAssignGroups = this._allAssignGroups.filter(
+        g => !processedKeys.has(g.groupId ?? g.ids[0])
+      );
+      this.assignGroups.set([...this._allAssignGroups]);
+    } catch {
+      this.toast.error('Erro ao salvar');
+    } finally {
+      this.assignLoading.set(false);
+    }
+  }
+
   refreshOrphan(): void {
     this.entryService.getOrphan().then(d => this.orphanEntries.set(d)).catch(() => {});
     this.transactionService.getOrphan().then(d => this.orphanTransactions.set(d)).catch(() => {});

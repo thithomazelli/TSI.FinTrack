@@ -113,6 +113,93 @@
       </div>
     }
 
+    <!-- Assign pessoas 2027 banner -->
+    @if (peopleWithGoals().length > 0) {
+      <div class="assign-banner">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" width="15" height="15">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+        </svg>
+        Atribuir pessoas às despesas de 2027
+        <button class="assign-link" (click)="openAssignModal()">Iniciar →</button>
+      </div>
+    }
+
+    <!-- Assign pessoas modal -->
+    @if (showAssignModal()) {
+      <div class="modal-backdrop" (click)="closeAssignModal()">
+        <div class="assign-modal-panel" (click)="$event.stopPropagation()">
+          <div class="assign-modal-header">
+            <h3>Atribuir Pessoas — 2027</h3>
+            <button class="modal-close-btn" (click)="closeAssignModal()">✕</button>
+          </div>
+
+          <!-- Filters -->
+          <div class="assign-filters">
+            <select class="assign-filter-select" [ngModel]="assignFilterMonth()" (ngModelChange)="assignFilterMonth.set($event === '' ? null : +$event)">
+              <option value="">Todos os meses</option>
+              <option value="1">Janeiro</option>
+              <option value="2">Fevereiro</option>
+              <option value="3">Março</option>
+              <option value="4">Abril</option>
+              <option value="5">Maio</option>
+              <option value="6">Junho</option>
+              <option value="7">Julho</option>
+              <option value="8">Agosto</option>
+              <option value="9">Setembro</option>
+              <option value="10">Outubro</option>
+              <option value="11">Novembro</option>
+              <option value="12">Dezembro</option>
+            </select>
+            <input class="assign-search-input" type="text" placeholder="Buscar descrição..." [ngModel]="assignSearch()" (ngModelChange)="assignSearch.set($event)" />
+          </div>
+
+          <!-- Auto-assign banner -->
+          @if (assignAutoCount() > 0) {
+            <div class="assign-auto-banner">
+              <span>{{ assignAutoCount() }} lançamento(s) com nome da pessoa na descrição</span>
+              <button class="btn btn-success btn-sm" [disabled]="assignLoading()" (click)="autoAssignByName()">
+                Auto-atribuir →
+              </button>
+            </div>
+          }
+
+          <!-- Summary -->
+          <div class="assign-summary">
+            {{ assignFilteredGroups().length }} grupos sem pessoa
+          </div>
+
+          <!-- List -->
+          <div class="assign-list">
+            @if (assignFilteredGroups().length === 0) {
+              <div class="assign-empty">Nenhum lançamento sem pessoa neste filtro 🎉</div>
+            }
+            @for (g of assignFilteredGroups(); track g.ids[0]) {
+              <div class="assign-row" [class.has-suggestion]="g.suggestedPersonId !== null">
+                <div class="assign-row-info">
+                  <span class="assign-row-desc">{{ g.description }}</span>
+                  <span class="assign-row-meta">
+                    @if (g.count > 1) { <span class="assign-row-badge">{{ g.count }}x</span> }
+                    R$ {{ g.totalAmount | number:'1.2-2' }}
+                    · {{ g.firstDate | date:'MM/yyyy' }}
+                  </span>
+                </div>
+                <div class="assign-row-btns">
+                  @for (p of peopleWithGoals(); track p.id) {
+                    <button class="assign-person-chip"
+                      [class.suggested]="g.suggestedPersonId === p.id"
+                      [disabled]="assignLoading()"
+                      (click)="assignPersonToGroup(g.groupId, g.ids, p.id)">
+                      {{ p.name }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
     <!-- Orphan modal -->
     @if (showOrphanModal()) {
       <div class="modal-backdrop" (click)="closeOrphanModal()">

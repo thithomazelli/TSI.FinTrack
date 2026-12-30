@@ -143,7 +143,7 @@
                 <tr>
                   <th>Mês</th>
                   <th class="text-right">Limite</th>
-                  <th class="text-right">Gasto</th>
+                  <th class="text-right">Gasto Total</th>
                   <th class="text-right">Rateio</th>
                   <th class="text-right">Restante</th>
                   <th class="text-right">%</th>
@@ -154,16 +154,16 @@
                   <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
-                    <td class="text-right">R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
                     <td class="text-right">
                       @if (cell.rateio > 0) {
-                        <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
+                        <span class="rateio-badge">R$ {{ cell.rateio | number:'1.2-2' }}</span>
                       } @else {
                         <span class="text-muted">—</span>
                       }
                     </td>
                     <td class="text-right" [class.negative]="cell.exceeded">
-                      R$ {{ (cell.amount - cell.spent + cell.rateio) | number:'1.2-2' }}
+                      R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}
                     </td>
                     <td class="text-right">
                       <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
@@ -183,8 +183,9 @@
                 <tr>
                   <th>Mês</th>
                   <th class="text-right">Limite</th>
-                  <th class="text-right">Gasto</th>
+                  <th class="text-right">Gasto Total</th>
                   <th class="text-right">Rateio</th>
+                  <th class="text-right">Restante</th>
                   <th class="text-right">%</th>
                 </tr>
               </thead>
@@ -193,13 +194,16 @@
                   <tr class="clickable-row" [class.exceeded-row]="cell.exceeded" (click)="openDetail(card, cell)">
                     <td>{{ cell.label }}</td>
                     <td class="text-right">R$ {{ cell.amount | number:'1.2-2' }}</td>
-                    <td class="text-right">R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}</td>
+                    <td class="text-right">R$ {{ cell.spent | number:'1.2-2' }}</td>
                     <td class="text-right">
                       @if (cell.rateio > 0) {
-                        <span class="rateio-badge">- R$ {{ cell.rateio | number:'1.2-2' }}</span>
+                        <span class="rateio-badge">R$ {{ cell.rateio | number:'1.2-2' }}</span>
                       } @else {
                         <span class="text-muted">—</span>
                       }
+                    </td>
+                    <td class="text-right" [class.negative]="cell.exceeded">
+                      R$ {{ (cell.spent - cell.rateio) | number:'1.2-2' }}
                     </td>
                     <td class="text-right">
                       <span class="pct-badge" [style.background]="progressColor(cell.progress, cell.exceeded)">
