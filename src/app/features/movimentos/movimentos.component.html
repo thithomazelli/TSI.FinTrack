@@ -1077,18 +1077,6 @@
       </div>
     }
 
-    @if (peopleWithGoals().length > 0) {
-      <div class="field" [class.has-value]="formEntryPersonId">
-        <select class="field-input" [(ngModel)]="formEntryPersonId">
-          <option value=""></option>
-          @for (p of peopleWithGoals(); track p.id) {
-            <option [value]="p.id">{{ p.name }}</option>
-          }
-        </select>
-        <label class="field-label">Pessoa</label>
-      </div>
-    }
-
     <div class="field-labels-wrap">
       <span class="field-section-label">{{ 'movimentos.labels' | translate }}</span>
       <tsi-labels-input [(labels)]="formEntryLabels" />
@@ -1325,18 +1313,6 @@
           <input class="field-input" type="number" min="0" step="0.0001" placeholder=" " [(ngModel)]="formTxExchangeRate" />
           <label class="field-label">{{ 'movimentos.exchangeRate' | translate }}</label>
         </div>
-      </div>
-    }
-
-    @if (peopleWithGoals().length > 0) {
-      <div class="field" [class.has-value]="formTxPersonId">
-        <select class="field-input" [(ngModel)]="formTxPersonId">
-          <option value=""></option>
-          @for (p of peopleWithGoals(); track p.id) {
-            <option [value]="p.id">{{ p.name }}</option>
-          }
-        </select>
-        <label class="field-label">Pessoa</label>
       </div>
     }
 
