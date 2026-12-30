@@ -142,9 +142,42 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
   readonly orphanTransactions = signal<Transaction[]>([]);
   readonly orphanCount = computed(() => this.orphanEntries().length + this.orphanTransactions().length);
   readonly showOrphanModal = signal(false);
+  readonly showOverdueModal = signal(false);
 
   openOrphanModal(): void { this.showOrphanModal.set(true); }
   closeOrphanModal(): void { this.showOrphanModal.set(false); }
+  openOverdueModal(): void { this.showOverdueModal.set(true); }
+  closeOverdueModal(): void { this.showOverdueModal.set(false); }
+
+  refreshOrphan(): void {
+    this.entryService.getOrphan().then(d => this.orphanEntries.set(d)).catch(() => {});
+    this.transactionService.getOrphan().then(d => this.orphanTransactions.set(d)).catch(() => {});
+  }
+
+  openOverdueEntry(e: Entry): void {
+    this.closeOverdueModal();
+    const safe: Entry = { ...e, labels: e.labels ?? [] };
+    const item: MovimentoItem = {
+      kind: 'entry', id: safe.id, date: safe.date, purchaseDate: null,
+      description: safe.description, displayDescription: safe.description,
+      amount: safe.amount, status: (safe.status ?? 'PROJECTED') as any,
+      accountId: safe.accountId, typeId: safe.typeId, position: safe.position,
+      pluggyLinked: false, raw: safe,
+    };
+    this.openEdit(item);
+  }
+
+  openOverdueTransaction(t: Transaction): void {
+    this.closeOverdueModal();
+    const item: MovimentoItem = {
+      kind: 'transaction', id: t.id, date: t.date, purchaseDate: t.purchaseDate,
+      description: t.description, displayDescription: t.description,
+      amount: t.amount, status: t.status as any,
+      categoryId: t.categoryId, accountId: t.accountId, creditCardId: t.creditCardId,
+      position: t.position, pluggyLinked: false, raw: t,
+    };
+    this.openEdit(item);
+  }
 
   openOrphanEntry(e: Entry): void {
     this.closeOrphanModal();
@@ -1458,6 +1491,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
           this.load(true);
         }
         this.balanceService.invalidate();
+        this.refreshOrphan();
       });
     }).catch((err: unknown) => {
       this.logger.error('Failed to save entry', err);
@@ -1534,6 +1568,7 @@ export class MovimentosComponent implements OnInit, AfterViewInit {
             }
           }
           this.balanceService.invalidate();
+          this.refreshOrphan();
         };
         if (isTransferEdit) {
           const destIsSavings = this.savingsAccounts().some(a => a.id === transferToAccountId);

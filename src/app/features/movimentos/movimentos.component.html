@@ -39,6 +39,66 @@
         } @else {
           {{ overdueTransactions().length }} {{ overdueTransactions().length === 1 ? 'despesa projetada' : 'despesas projetadas' }} de meses anteriores ainda {{ overdueTransactions().length === 1 ? 'não foi realizada' : 'não foram realizadas' }}
         }
+        <button class="orphan-link" (click)="openOverdueModal()">Ver lista →</button>
+      </div>
+    }
+
+    <!-- Overdue modal -->
+    @if (showOverdueModal()) {
+      <div class="modal-backdrop" (click)="closeOverdueModal()">
+        <div class="modal-panel orphan-modal-panel" (click)="$event.stopPropagation()">
+          <div class="modal-header">
+            <h3>Lançamentos projetados em atraso</h3>
+            <button class="modal-close-btn" (click)="closeOverdueModal()">✕</button>
+          </div>
+          <div class="orphan-modal-body">
+            @if (overdueEntries().length > 0) {
+              <p class="orphan-section-title">Receitas</p>
+              <table class="orphan-table">
+                <thead>
+                  <tr>
+                    <th>Descrição</th>
+                    <th class="col-date">Data</th>
+                    <th class="col-amount">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (e of overdueEntries(); track e.id) {
+                    <tr class="orphan-tr" (dblclick)="openOverdueEntry(e)">
+                      <td class="col-desc">{{ e.description }}</td>
+                      <td class="col-date">{{ e.date | date:'dd/MM/yy' }}</td>
+                      <td class="col-amount amount--entry">+R$ {{ e.amount | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+            @if (overdueTransactions().length > 0) {
+              <p class="orphan-section-title">Despesas</p>
+              <table class="orphan-table">
+                <thead>
+                  <tr>
+                    <th>Descrição</th>
+                    <th class="col-date">Data</th>
+                    <th class="col-amount">Valor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of overdueTransactions(); track t.id) {
+                    <tr class="orphan-tr" (dblclick)="openOverdueTransaction(t)">
+                      <td class="col-desc">{{ t.description }}</td>
+                      <td class="col-date">{{ t.date | date:'dd/MM/yy' }}</td>
+                      <td class="col-amount amount--tx">R$ {{ t.amount | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+          </div>
+          <div class="orphan-modal-footer">
+            <button class="btn btn-ghost btn-sm" (click)="closeOverdueModal()">Fechar</button>
+          </div>
+        </div>
       </div>
     }
 
