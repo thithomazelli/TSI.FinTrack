@@ -1233,22 +1233,43 @@ export class OpenFinanceComponent implements OnInit {
           list.map(t => t.id === tx.id ? { ...t, status: 'CONFIRMED' as const } : t)
         );
 
-        // Auto-confirm selected sibling Pluggy installments
-        const selectedSiblings = this.siblingInstallments().filter(s => s.selected);
-        if (selectedSiblings.length > 0) {
-          for (const sib of selectedSiblings) {
-            const fintrackTxId = createdTxIds[sib.installmentNumber - 1];
-            if (fintrackTxId) {
+        // Auto-link ALL sibling Pluggy installments (PENDING or MATCHED) for other installment slots
+        {
+          let sibQuery = this.db
+            .from('pluggy_transactions')
+            .select('id, installment_number, description')
+            .eq('credit_card_id', tx.credit_card_id)
+            .eq('amount', tx.amount)
+            .neq('id', tx.id)
+            .in('status', ['PENDING', 'MATCHED']);
+
+          if (tx.installment_total) {
+            sibQuery = sibQuery.eq('installment_total', tx.installment_total);
+          } else {
+            const prefix = tx.description.replace(/\s*\d{1,3}\/\d{1,3}$/, '').trim();
+            sibQuery = sibQuery.ilike('description', `${prefix}%`);
+          }
+
+          const { data: sibs } = await sibQuery;
+          const linkedIds: string[] = [];
+          for (const sib of sibs ?? []) {
+            const parsed = this.parseInstallment(sib as any);
+            const installNum = sib.installment_number ?? parsed?.number ?? 0;
+            const fintrackTxId = createdTxIds[installNum - 1];
+            if (fintrackTxId && installNum > 0) {
               await this.db.from('pluggy_transactions').update({
                 status: 'CONFIRMED',
                 matched_tx_id: fintrackTxId,
               }).eq('id', sib.id);
+              linkedIds.push(sib.id);
             }
           }
-          const sibIds = new Set(selectedSiblings.map(s => s.id));
-          this.allTxs.update(list =>
-            list.map(t => sibIds.has(t.id) ? { ...t, status: 'CONFIRMED' as const } : t)
-          );
+          if (linkedIds.length > 0) {
+            const sibIds = new Set(linkedIds);
+            this.allTxs.update(list =>
+              list.map(t => sibIds.has(t.id) ? { ...t, status: 'CONFIRMED' as const } : t)
+            );
+          }
         }
       } else {
         const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
