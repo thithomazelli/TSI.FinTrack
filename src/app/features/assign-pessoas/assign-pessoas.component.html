@@ -1,0 +1,98 @@
+<div class="page">
+
+  <div class="page-header">
+    <div class="header-left">
+      <h2>Atribuir Pessoas — 2027</h2>
+      <span class="header-sub">Lançamentos projetados sem pessoa atribuída</span>
+    </div>
+    <div class="header-right">
+      @if (autoCount() > 0) {
+        <button class="btn btn-success" [disabled]="saving()" (click)="autoAssign()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+          Auto-atribuir {{ autoCount() }} por nome
+        </button>
+      }
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="filters-bar">
+    <select class="filter-select" [ngModel]="filterMonth() ?? ''" (ngModelChange)="setFilterMonth($event)">
+      <option value="">Todos os meses</option>
+      @for (m of months; track m.value) {
+        <option [value]="m.value">{{ m.label }}</option>
+      }
+    </select>
+
+    <div class="search-wrap">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input class="search-input" type="text" placeholder="Buscar descrição..." [ngModel]="searchText()" (ngModelChange)="searchText.set($event)" />
+      @if (searchText()) {
+        <button class="search-clear" (click)="searchText.set('')">✕</button>
+      }
+    </div>
+
+    <span class="filter-count">{{ filteredGroups().length }} grupos</span>
+  </div>
+
+  <!-- Loading -->
+  @if (loading()) {
+    <div class="loading-state">Carregando lançamentos...</div>
+  } @else if (filteredGroups().length === 0) {
+    <div class="empty-state">
+      <div class="empty-icon">🎉</div>
+      <p>Nenhum lançamento sem pessoa neste filtro.</p>
+    </div>
+  } @else {
+    <div class="assign-table-wrap">
+      <table class="assign-table">
+        <thead>
+          <tr>
+            <th>Descrição</th>
+            <th class="text-center">Parcelas</th>
+            <th class="text-right">Valor Total</th>
+            <th class="text-center">1ª Data</th>
+            <th class="text-right">Atribuir a</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of filteredGroups(); track g.ids[0]) {
+            <tr [class.suggested-row]="g.suggestedPersonId !== null">
+              <td class="desc-cell">
+                <span class="desc-text">{{ g.description }}</span>
+                @if (g.suggestedPersonName) {
+                  <span class="suggestion-tag">→ {{ g.suggestedPersonName }}</span>
+                }
+              </td>
+              <td class="text-center">
+                @if (g.count > 1) {
+                  <span class="badge-parcela">{{ g.count }}x</span>
+                } @else {
+                  <span class="text-muted">—</span>
+                }
+              </td>
+              <td class="text-right amount-cell">R$ {{ g.totalAmount | number:'1.2-2' }}</td>
+              <td class="text-center date-cell">{{ g.firstDate | date:'MM/yyyy' }}</td>
+              <td class="people-cell">
+                @for (p of peopleWithGoals(); track p.id) {
+                  <button
+                    class="person-chip"
+                    [class.chip-suggested]="g.suggestedPersonId === p.id"
+                    [disabled]="saving()"
+                    (click)="assign(g, p.id)">
+                    {{ p.name }}
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+</div>

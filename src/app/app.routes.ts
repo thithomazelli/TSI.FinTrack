@@ -81,6 +81,11 @@ export const routes: Routes = [
           import('./features/installments/installments.component').then(m => m.InstallmentsComponent),
       },
       {
+        path: 'assign-pessoas',
+        loadComponent: () =>
+          import('./features/assign-pessoas/assign-pessoas.component').then(m => m.AssignPessoasComponent),
+      },
+      {
         path: 'notifications',
         loadComponent: () =>
           import('./features/notifications/notifications.component').then(m => m.NotificationsComponent),

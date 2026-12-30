@@ -1,0 +1,117 @@
+.page { padding: 1.5rem; }
+
+.page-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 1rem; margin-bottom: 1.25rem; flex-wrap: wrap;
+  h2 { margin: 0; font-size: 1.3rem; }
+}
+.header-left { display: flex; flex-direction: column; gap: .2rem; }
+.header-sub { font-size: .82rem; color: var(--color-text-muted); }
+.header-right { display: flex; align-items: center; gap: .5rem; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .45rem .9rem; border-radius: var(--radius-md);
+  font-size: .82rem; font-weight: 600; cursor: pointer; border: none;
+  &-success { background: #10b981; color: #fff; &:hover:not(:disabled) { background: #059669; } }
+  &:disabled { opacity: .5; cursor: not-allowed; }
+}
+
+/* Filters */
+.filters-bar {
+  display: flex; align-items: center; gap: .75rem;
+  margin-bottom: 1rem; flex-wrap: wrap;
+}
+.filter-select {
+  background: var(--color-bg); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); padding: .4rem .65rem;
+  font-size: .82rem; color: var(--color-text); cursor: pointer;
+}
+.search-wrap {
+  position: relative; display: flex; align-items: center; flex: 1; min-width: 200px;
+}
+.search-icon {
+  position: absolute; left: .6rem; color: var(--color-text-muted); pointer-events: none;
+}
+.search-input {
+  width: 100%; padding: .4rem .65rem .4rem 2rem;
+  background: var(--color-bg); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); font-size: .82rem; color: var(--color-text);
+  &:focus { outline: none; border-color: #6366f1; }
+}
+.search-clear {
+  position: absolute; right: .5rem; background: none; border: none;
+  color: var(--color-text-muted); cursor: pointer; font-size: .8rem; line-height: 1;
+  &:hover { color: var(--color-text); }
+}
+.filter-count { font-size: .8rem; color: var(--color-text-muted); white-space: nowrap; }
+
+/* States */
+.loading-state, .empty-state {
+  text-align: center; padding: 3rem; color: var(--color-text-muted);
+}
+.empty-icon { font-size: 2.5rem; margin-bottom: .5rem; }
+
+/* Table */
+.assign-table-wrap {
+  border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  overflow: hidden; overflow-x: auto;
+}
+.assign-table {
+  width: 100%; border-collapse: collapse;
+
+  thead tr {
+    background: var(--color-bg);
+    th {
+      padding: .6rem 1rem; font-size: .75rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .04em;
+      color: var(--color-text-muted); border-bottom: 1px solid var(--color-border);
+      white-space: nowrap;
+    }
+  }
+
+  tbody tr {
+    border-bottom: 1px solid var(--color-border-light, var(--color-border));
+    transition: background .1s;
+    &:last-child { border-bottom: none; }
+    &:hover { background: var(--color-bg); }
+    &.suggested-row { background: #f5f3ff; &:hover { background: #ede9fe; } }
+
+    td { padding: .55rem 1rem; font-size: .85rem; vertical-align: middle; }
+  }
+}
+
+.text-center { text-align: center; }
+.text-right  { text-align: right; }
+.text-muted  { color: var(--color-text-muted); }
+
+.desc-cell { max-width: 320px; }
+.desc-text {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 500;
+}
+.suggestion-tag {
+  display: inline-block; margin-top: .15rem;
+  font-size: .72rem; color: #6366f1; font-weight: 600;
+}
+.badge-parcela {
+  background: #e0e7ff; color: #3730a3;
+  border-radius: 999px; padding: .1rem .5rem;
+  font-size: .72rem; font-weight: 700;
+}
+.amount-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.date-cell { font-size: .8rem; color: var(--color-text-muted); white-space: nowrap; }
+
+.people-cell {
+  display: flex; gap: .35rem; justify-content: flex-end; align-items: center;
+  flex-wrap: wrap;
+}
+.person-chip {
+  background: var(--color-bg); border: 1.5px solid var(--color-border);
+  border-radius: 999px; padding: .2rem .8rem;
+  font-size: .78rem; font-weight: 600; cursor: pointer; transition: all .15s;
+  color: var(--color-text); white-space: nowrap;
+  &:hover:not(:disabled) { background: #6366f1; border-color: #6366f1; color: #fff; }
+  &.chip-suggested { border-color: #6366f1; color: #6366f1; background: #eef2ff; }
+  &:disabled { opacity: .5; cursor: not-allowed; }
+}
