@@ -1273,7 +1273,11 @@ export class OpenFinanceComponent implements OnInit {
         }
       } else {
         const edited: PluggyTx = { ...tx, description: form.description, amount: form.amount, date: form.date };
-        await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId, personIds);
+        if (tx.type === 'DEBIT') {
+          await this.createAccountTransaction(edited, ownerId, categoryId, personIds);
+        } else {
+          await this.createEntry(edited, ownerId, form.entryTypeId || null, categoryId, personIds);
+        }
 
         await this.db.from('pluggy_transactions')
           .update({ status: 'CONFIRMED' })
@@ -1289,6 +1293,23 @@ export class OpenFinanceComponent implements OnInit {
     } finally {
       this.createLoading.set(false);
     }
+  }
+
+  private async createAccountTransaction(tx: PluggyTx, ownerId: string, categoryId: string | null = null, personIds: string[] = []) {
+    const { error } = await this.db.from('transactions').insert({
+      owner_id:               ownerId,
+      description:            tx.description,
+      amount:                 tx.amount,
+      date:                   tx.date,
+      account_id:             tx.account_id,
+      category_id:            categoryId,
+      person_id:              personIds[0] ?? null,
+      person_ids:             personIds,
+      labels:                 [],
+      status:                 'REALIZED',
+      pluggy_transaction_id:  tx.id,
+    });
+    if (error) throw new Error(error.message);
   }
 
   private async createEntry(tx: PluggyTx, ownerId: string, typeId: string | null, categoryId: string | null = null, personIds: string[] = []) {
